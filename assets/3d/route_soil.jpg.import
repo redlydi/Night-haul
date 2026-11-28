@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cxnhv2ib14325"
-path="res://.godot/imported/mist.png-dc6973630480c997b41b2deff19f457c.ctex"
+uid="uid://b8ex7yqho6kfb"
+path="res://.godot/imported/route_soil.jpg-8246c013e43d48c05a00ea20daa3ea22.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/mist.png"
-dest_files=["res://.godot/imported/mist.png-dc6973630480c997b41b2deff19f457c.ctex"]
+source_file="res://assets/3d/route_soil.jpg"
+dest_files=["res://.godot/imported/route_soil.jpg-8246c013e43d48c05a00ea20daa3ea22.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -37,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

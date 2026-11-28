@@ -45,7 +45,7 @@ jobs:
       - name: Require the original signing key for this prototype update
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 1 && steps.signing-key.outputs.cache-hit != 'true'
         run: |
-          echo "::error::The signing key for Android 0.1.0 is unavailable. Restore it before building an in-place update."
+          echo "::error::The signing key for Android 0.1.1 is unavailable. Restore it before building an in-place update."
           exit 1
       - name: Download the previous prototype for upgrade verification
         id: previous-apk
@@ -54,7 +54,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: Night-Haul-Android
-          run-id: 46143082089
+          run-id: 46144624197
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous-apk
       - name: Run checks and build signed APK

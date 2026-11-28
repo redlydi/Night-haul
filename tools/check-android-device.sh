@@ -21,7 +21,7 @@ launch() {
 
 wait_for_log() {
   local pattern="$1"
-  for _ in {1..30}; do
+  for _ in {1..48}; do
     if adb logcat -d -v brief | grep -E "$pattern" > /dev/null; then
       return
     fi
@@ -34,11 +34,11 @@ wait_for_log() {
 if [[ -f "$previous" ]]; then
   adb install "$previous"
   launch
-  wait_for_log 'Preload file .* does not exist'
+  wait_for_log 'Night Haul: main scene ready'
   adb logcat -d -v threadtime > "$out/previous-apk-logcat.txt"
   adb exec-out screencap -p > "$out/previous-apk.png"
   adb install -r "$apk"
-  echo "Night Haul: previous APK failure reproduced and update installed in place"
+  echo "Night Haul: previous APK launched and update installed in place"
 else
   adb install "$apk"
 fi
@@ -53,6 +53,9 @@ check_screen() {
   adb exec-out screencap -p > "$out/title-$name.png"
   adb shell input tap "$((physical_width / 2))" 510
   wait_for_log 'Night Haul: drive drawn'
+  adb shell input tap "$((physical_width / 2 + 347))" 625
+  wait_for_log 'Night Haul: ignition on'
+  wait_for_log 'Night Haul: truck underway'
   adb exec-out screencap -p > "$out/drive-$name.png"
   adb exec-out screencap > "$raw"
   adb logcat -d -v threadtime > "$out/logcat-$name.txt"

@@ -10,6 +10,8 @@ var elapsed := 0.0
 var distance := 0.0
 var speed := 65.0
 var lane := 0.0
+var steering := 0.0
+var yaw_offset := 0.0
 var integrity := 100.0
 var encounters := 0
 var active := false
@@ -27,6 +29,8 @@ func reset() -> void:
 	distance = 0.0
 	speed = 65.0
 	lane = 0.0
+	steering = 0.0
+	yaw_offset = 0.0
 	integrity = 100.0
 	encounters = 0
 	active = false
@@ -52,7 +56,11 @@ func step(dt: float, steer: float, brake: bool, throttle: bool, wipe: bool) -> v
 	result_time = maxf(result_time - dt, 0.0)
 	var target := 0.0 if brake else (110.0 if throttle else 66.0)
 	speed = move_toward(speed, target, (53.0 if brake else 19.0) * dt)
-	lane = clampf(lane + steer * lerpf(0.55, 1.8, speed / 110.0) * dt, -1.78, 1.78)
+	steering = move_toward(steering, steer, dt * (4.6 if steer != 0.0 else 3.3))
+	var rolling := clampf(speed / 26.0, 0.0, 1.0)
+	yaw_offset = move_toward(yaw_offset, -steering * lerpf(0.22, 0.135, speed / 110.0) * rolling, dt * 0.86)
+	var lateral_speed := -sin(yaw_offset) * (speed / 3.6) / 1.65
+	lane = clampf(lane + lateral_speed * dt, -1.97, 1.97)
 	distance += speed / 3.6 * dt
 	elapsed += dt * minf(speed / 66.0, 1.16)
 	if encounters < CUES.size() and elapsed >= CUES[encounters]:

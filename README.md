@@ -1,29 +1,36 @@
 # Night Haul
 
-A native Android vertical slice built with Godot 4.5.1 and GDScript. Drive a night haul down County Road 06 and reach the checkpoint before your windshield fails. At cruising speed the run lasts about four minutes.
+Night Haul is an offline Android road horror prototype in Godot 4.5.1. Drive County Road 06 from inside a worn truck cab, keep the windshield clear and reach the checkpoint. The crossing takes about four minutes at cruise speed. Night light, rain and the original creature are rendered in 3D.
 
-## Install on Android
+## Install
 
-Open [Actions → Android APK](https://github.com/redlydi/Night-haul/actions/workflows/android.yml) and select a successful run. Under **Artifacts**, download **Night-Haul-Android**, unpack the ZIP and open **Night-Haul.apk**. GitHub may require you to sign in to download artifacts. Android may ask you to allow installs from the browser or file manager that opened the APK.
+Open [Actions → Android APK](https://github.com/redlydi/Night-haul/actions/workflows/android.yml), select a successful run and download **Night-Haul-Android** under **Artifacts**. Unpack the ZIP and open **Night-Haul.apk**. GitHub may require sign-in and Android may ask you to allow installs from the app that opened the APK.
 
-The APK is signed with a prototype debug key, requires Android 7.0 or later, supports arm64 and x86_64 and plays offline in landscape. The viewport adjusts to wider phones, and the controls stay inside the Android safe area. If Android rejects an update because it was signed with a different debug key, uninstall the previous prototype before installing. The build carries no save data. This APK is for sideloading, not for a Play Store submission.
+The prototype supports Android 7.0 and later in landscape on arm64 and x86_64. The APK uses a prototype debug certificate. PR #1 builds require the original certificate for in-place updates. Builds on other refs can use a different debug key. A different key requires removing the previous installation. This package is for sideloading.
 
 ## Drive
 
+Tap **ENTER CAB**, then tap the key marked **IGN** on the dashboard. The truck returns to cruise speed when the gas and brake are released. Thumb controls sit at the screen edges so you can steer and use a pedal at the same time. Drag anywhere away from the driving buttons to look around.
+
 | Control | Touch | Keyboard |
 | --- | --- | --- |
-| Steer | Left or right at the bottom left | A / D or arrows |
-| Accelerate | GAS | W or Up |
-| Brake | BRAKE | Space, S or Down |
-| Use wipers | WIPE | E |
-| Start or resume | Center button | Enter |
+| Steer | Left / right | A / D or arrows |
+| Accelerate / brake | GAS / BRAKE | W or Up / Space, S or Down |
+| Look around | Drag inside the cabin | Drag with the mouse |
+| Ignition | Key on the dash | I |
+| Headlights | LAMPS on the dash | F |
+| Radio | RADIO on the dash cycles two channels and off | R |
+| Wipers | WIPER on the dash | E |
+| Start or resume | Menu button | Enter |
 
-You can steer while holding a pedal. The truck returns to cruise when you release the pedals. Parking does not advance the trip. Some creatures retreat when you brake early. Others track your lane and attack even if you stop. A fast hit cracks the glass, and wipers can dislodge a creature before it claws through. Switching away from the app pauses the run.
+Braking early can make an encounter retreat. A stalking creature can follow your lane and jump onto the windshield even after you stop. Use the wipers to dislodge it before it claws through. Closing or switching away from the app pauses the drive.
 
 ## Build and verify
 
-Install Godot **4.5.1** and its official Android debug export template. Set `ANDROID_SDK_ROOT` to an SDK containing platform 35, platform tools and build tools 35.0.0. Set `JAVA_HOME` to a JDK (CI uses Java 17). Run `tools/build-android.sh` from this checkout. Set `GODOT_BIN` if the editor binary is named differently.
+Install Godot **4.5.1** and its Android debug export template. Set `ANDROID_SDK_ROOT` to an SDK with platform 35, platform tools and build tools 35.0.0. Set `JAVA_HOME` to your JDK (CI uses Java 17). Run `tools/build-android.sh`, setting `GODOT_BIN` if necessary. Output is `build/android/Night-Haul.apk`.
 
-The script imports resources, runs the drive and scene integration checks, exports `build/android/Night-Haul.apk` then boots the extracted APK resources in isolation, checks the manifest and verifies the signature. GitHub Actions also installs the exported APK on an Android 15 emulator, starts a haul at 16:9 and 20:9, and uploads screenshots and logcat alongside the APK.
+The build checks encounters, mobile controls and movement, boots the extracted APK without the source tree, and verifies the manifest and certificate. GitHub Actions also runs the APK on Android 15 at 16:9 and 20:9. It uploads screenshots and logcat with the result.
 
-`game/drive.gd` owns trip and encounter state, `game/road.gd` draws the road in 2D perspective, and `game/night.gd` connects the model to input, sound and the cab. Art files are bundled PNGs and sound is bundled synthesized WAV audio. The cab and two creature poses were generated for the prototype and processed into sprites. No stock previews or network services are shipped.
+`game/drive.gd` owns the trip and encounter rules. `game/3d/night3d.gd` connects the spatial scene to the simulation. The road streams nearby mesh chunks, and pine geometry is grouped into batches. The scene uses two unshadowed spotlights, simple depth fog, and Godot's Compatibility renderer. No network access is needed after installation.
+
+The cab model and materials, road and forest meshes and textures, road signs, creature anatomy and animation, radio, rain and sound effects were authored for this project. No stock previews, lifted game assets, or third-party 3D asset packs are shipped.

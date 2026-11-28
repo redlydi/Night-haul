@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bq22xddd2ktri"
-path="res://.godot/imported/crawler.png-100fdc60f4d4bfe0724fa26a80d83f18.ctex"
+uid="uid://dux5nf5gajqd4"
+path="res://.godot/imported/route_bend.jpg-db22c9e39655b6f4de1eadee2aa3db77.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/crawler.png"
-dest_files=["res://.godot/imported/crawler.png-100fdc60f4d4bfe0724fa26a80d83f18.ctex"]
+source_file="res://assets/3d/route_bend.jpg"
+dest_files=["res://.godot/imported/route_bend.jpg-db22c9e39655b6f4de1eadee2aa3db77.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -37,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0
