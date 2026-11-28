@@ -1,0 +1,47 @@
+name: Android APK
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Set up Godot 4.5.1 and Android build tools
+        env:
+          GODOT_RELEASE: https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable
+        run: |
+          sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
+          curl --fail --location --retry 3 "$GODOT_RELEASE/Godot_v4.5.1-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          curl --fail --location --retry 3 "$GODOT_RELEASE/Godot_v4.5.1-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          mv "$RUNNER_TEMP/godot/Godot_v4.5.1-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.5.1.stable"
+          unzip -p "$RUNNER_TEMP/templates.tpz" templates/android_debug.apk > "$HOME/.local/share/godot/export_templates/4.5.1.stable/android_debug.apk"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/night-haul-debug.keystore" >> "$GITHUB_ENV"
+      - name: Restore prototype signing key
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/night-haul-debug.keystore
+          key: night-haul-debug-keystore-v1
+      - name: Run checks and build signed APK
+        run: tools/build-android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Night-Haul-Android
+          path: build/android/Night-Haul.apk
+          if-no-files-found: error
