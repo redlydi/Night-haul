@@ -37,11 +37,19 @@ jobs:
           unzip -p "$RUNNER_TEMP/templates.tpz" templates/android_debug.apk > "$HOME/.local/share/godot/export_templates/4.5.1.stable/android_debug.apk"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/night-haul-debug.keystore" >> "$GITHUB_ENV"
       - name: Restore prototype signing key
+        id: signing-key
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/night-haul-debug.keystore
           key: night-haul-debug-keystore-v1
+      - name: Require the original signing key for this prototype update
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1 && steps.signing-key.outputs.cache-hit != 'true'
+        run: |
+          echo "::error::The signing key for Android 0.1.0 is unavailable. Restore it before building an in-place update."
+          exit 1
       - name: Download the previous prototype for upgrade verification
+        id: previous-apk
+        continue-on-error: true
         if: github.event_name == 'pull_request' && github.event.pull_request.number == 1
         uses: actions/download-artifact@v4
         with:
@@ -52,7 +60,7 @@ jobs:
       - name: Run checks and build signed APK
         run: ANDROID_SDK_ROOT="${ANDROID_HOME:?Android SDK missing}" tools/build-android.sh
       - name: Verify that the installed prototype can be upgraded
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1
+        if: steps.previous-apk.outcome == 'success'
         run: |
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           cert() { "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
