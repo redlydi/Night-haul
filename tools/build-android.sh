@@ -47,6 +47,7 @@ run_godot --script tests/drive_test.gd
 run_godot --script tests/scene_test.gd
 run_godot --export-debug Android build/android/Night-Haul.apk
 test -s build/android/Night-Haul.apk
+tools/check-apk-boot.sh build/android/Night-Haul.apk
 "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose build/android/Night-Haul.apk
 aapt="$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
 manifest="$("$aapt" dump xmltree build/android/Night-Haul.apk AndroidManifest.xml)"

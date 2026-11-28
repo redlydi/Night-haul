@@ -14,14 +14,18 @@ var metres := 0.0
 var clock := 0.0
 var shake := Vector2.ZERO
 
-func paint(target: Node2D, drive: Drive, time: float, vibration: Vector2) -> void:
+func paint(target: Node2D, drive: Drive, time: float, vibration: Vector2, bounds: Rect2) -> void:
 	canvas = target
 	lane = drive.lane
 	metres = drive.distance
 	clock = time
 	shake = vibration
 	var drift := (sin(metres * 0.002) * 16.0 - lane * 9.0)
-	canvas.draw_texture_rect(WOODS, Rect2(-43 + drift + shake.x, -12 + shake.y, 1046, 560), false)
+	var width := maxf(bounds.size.x + 86.0, bounds.size.y * 16.0 / 9.0 + 86.0)
+	var height := width * 9.0 / 16.0
+	canvas.draw_rect(bounds, Color("#070d11"))
+	canvas.draw_texture_rect(WOODS, Rect2(480 - width / 2 + drift + shake.x,
+		HORIZON - height * 0.43 + shake.y, width, height), false)
 	var last := FAR
 	for row in range(1, 46):
 		var depth := 1360.0 / (float(row) * 5.3 + 1360.0 / FAR)

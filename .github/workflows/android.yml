@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   apk:
@@ -40,10 +41,50 @@ jobs:
         with:
           path: ${{ runner.temp }}/night-haul-debug.keystore
           key: night-haul-debug-keystore-v1
+      - name: Download the previous prototype for upgrade verification
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1
+        uses: actions/download-artifact@v4
+        with:
+          name: Night-Haul-Android
+          run-id: 46143082089
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-apk
       - name: Run checks and build signed APK
         run: ANDROID_SDK_ROOT="${ANDROID_HOME:?Android SDK missing}" tools/build-android.sh
+      - name: Verify that the installed prototype can be upgraded
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1
+        run: |
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          cert() { "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+          old="$(cert "$RUNNER_TEMP/previous-apk/Night-Haul.apk")"
+          new="$(cert build/android/Night-Haul.apk)"
+          test -n "$old" && test "$old" = "$new"
+          echo "Verified matching APK certificate SHA-256: $new"
       - uses: actions/upload-artifact@v4
         with:
           name: Night-Haul-Android
           path: build/android/Night-Haul.apk
           if-no-files-found: error
+
+      - name: Enable Android emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Check on Android 15
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: tools/check-android-device.sh build/android/Night-Haul.apk "$RUNNER_TEMP/previous-apk/Night-Haul.apk"
+      - name: Upload Android screenshots and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Night-Haul-Android-diagnostics
+          path: build/android-device/
+          if-no-files-found: ignore
