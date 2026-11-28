@@ -4,6 +4,7 @@ extends Node3D
 
 const CAB := preload("res://assets/3d/cab_night.glb")
 const GLASS := preload("res://game/cab_glass.gdshader")
+const INTERIOR_LAYER := 2
 const GLASS_TILT := 0.435
 const SWITCHES := {
 	"ignition": Vector3(0.101, 1.46, -0.479),
@@ -35,12 +36,7 @@ func _ready() -> void:
 	speed_needle = model.find_child("SpeedNeedle", true, false) as Node3D
 	rpm_needle = model.find_child("RpmNeedle", true, false) as Node3D
 	fuel_needle = model.find_child("FuelNeedle", true, false) as Node3D
-	for gauge_name in ["Speed", "Rpm", "Fuel"]:
-		var gauge := model.find_child(gauge_name + " luminescent face", true, false) as MeshInstance3D
-		if gauge != null:
-			var face := gauge.get_active_material(0).duplicate() as StandardMaterial3D
-			gauge.set_surface_override_material(0, face)
-			gauge_faces.append(face)
+	shade_interior(model)
 	make_windshield()
 	radio_display = Label3D.new()
 	radio_display.name = "CB display"
@@ -51,12 +47,30 @@ func _ready() -> void:
 	radio_display.double_sided = false
 	radio_display.modulate = Color("#81af99")
 	add_child(radio_display)
-	cabin_light(Vector3(0.1, 2.42, 0.42), Color("#e1b492"), 0.13, 2.62)
+	cabin_light(Vector3(0.1, 2.42, 0.42), Color("#d1a48b"), 0.066, 2.62)
 	dash_light = cabin_light(Vector3(-0.20, 1.90, -0.17), Color("#f3aa64"), 0.25, 1.26)
 	for key in ["ignition", "lights", "wipe"]:
 		var at: Vector3 = SWITCHES[key]
 		lamps[key] = switch_lamp(Vector3(at.x + 0.027, at.y - 0.008, -0.564))
 	update_cab(0, 0, 0, false, 0, false, 100)
+
+func shade_interior(model: Node3D) -> void:
+	var interior_materials: Dictionary = {}
+	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		mesh.layers = INTERIOR_LAYER
+		for surface in range(mesh.get_surface_override_material_count()):
+			var source := mesh.get_active_material(surface) as StandardMaterial3D
+			if source == null:
+				continue
+			if not interior_materials.has(source):
+				var tuned := source.duplicate() as StandardMaterial3D
+				tuned.disable_ambient_light = true
+				var powered_dial := source.resource_name.begins_with("Nighttime")
+				tuned.emission_energy_multiplier *= 0.58 if powered_dial else 0.19
+				if powered_dial:
+					gauge_faces.append(tuned)
+				interior_materials[source] = tuned
+			mesh.set_surface_override_material(surface, interior_materials[source])
 
 func interaction_points() -> Dictionary:
 	return SWITCHES
@@ -73,8 +87,8 @@ func update_cab(speed: float, steering: float, wiper_phase: float, ignition: boo
 	if gauges_powered != ignition:
 		gauges_powered = ignition
 		for face in gauge_faces:
-			face.albedo_color = Color.WHITE if ignition else Color("#4e4940")
-	dash_light.light_energy = 0.18 if ignition else 0.04
+			face.emission_energy_multiplier = 0.58 if ignition else 0.035
+	dash_light.light_energy = 0.11 if ignition else 0.025
 	dash_light.light_color = Color("#f3aa64") if radio != 2 else Color("#db8d69")
 	var channel := "CB  /  STBY"
 	match radio:
@@ -104,6 +118,7 @@ func cabin_light(at: Vector3, tint: Color, energy: float, distance: float) -> Om
 	var light := OmniLight3D.new()
 	light.position = at
 	light.light_color = tint
+	light.light_cull_mask = INTERIOR_LAYER
 	light.light_energy = energy
 	light.omni_range = distance
 	light.omni_attenuation = 1.9

@@ -18,6 +18,11 @@ func run() -> void:
 	if not game.camera is Camera3D or game.camera.get_viewport() != root:
 		fail("Missing live 3D cabin camera")
 		return
+	var edge: float = game.route.ROAD_EDGE
+	var pavement_width: float = game.route.point(45.0, -edge).distance_to(game.route.point(45.0, edge))
+	if pavement_width < 13.0 or pavement_width > 14.5:
+		fail("The pavement must remain within the requested width")
+		return
 	tap(0, game.hud.origin() + Vector2(480, 382))
 	var origin: Vector3 = game.truck.position
 	for frame in range(15):
@@ -51,11 +56,36 @@ func run() -> void:
 	if not game.suspended or not game.held_actions.is_empty():
 		fail("The truck did not pause and clear touch input")
 		return
+	game.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	if game.suspended:
+		fail("Android Back did not resume the paused drive")
+		return
+	game.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	if not game.suspended:
+		fail("Android Back did not pause the active drive")
+		return
+	var day_fog: Color = game.world_lighting.fog_light_color
+	var day_energy: float = game.world_lighting.ambient_light_energy
+	var night_distance: float = game.drive.CHECKPOINT_METRES * 0.8
+	game.update_time_of_day(night_distance * 0.45)
+	var middle_energy: float = game.world_lighting.ambient_light_energy
+	game.update_time_of_day(night_distance)
+	var night_energy: float = game.world_lighting.ambient_light_energy
+	if not (day_energy > middle_energy and middle_energy > night_energy):
+		fail("Ambient light must fade as the truck travels")
+		return
+	if day_fog.is_equal_approx(game.world_lighting.fog_light_color):
+		fail("Distant haze should turn cooler at night")
+		return
+	game.update_time_of_day(0.0)
+	if not is_equal_approx(game.world_lighting.ambient_light_energy, day_energy):
+		fail("A new run should reset the lighting to dusk")
+		return
 	game.shutdown_audio()
 	await create_timer(0.15).timeout
 	game.free()
 	await process_frame
-	print("Night Haul spatial checks: ignition, lights, radio, wipers, look, world movement and pause passed")
+	print("Night Haul spatial checks: ignition, lights, radio, wipers, look, world movement, pavement width, lighting transition and pause passed")
 	quit(0)
 
 func tap(index: int, point: Vector2) -> void:

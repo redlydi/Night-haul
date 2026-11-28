@@ -1,6 +1,6 @@
 # Night Haul
 
-Night Haul is an offline Android road horror prototype in Godot 4.5.1. Drive County Road 06 from inside a worn truck cab, keep the windshield clear and reach the checkpoint. The crossing takes about four minutes at cruise speed. Night light, rain and the original creature are rendered in 3D.
+Night Haul is an offline Android road horror prototype in Godot 4.5.1. Drive County Road 06 from inside a worn truck cab, keep the windshield clear and reach the checkpoint. The crossing takes about four minutes at cruise speed. The route starts under a violet dusk and fades into a rain-dark night. Driving, weather and the original creatures are rendered in 3D.
 
 ## Install
 
@@ -29,8 +29,8 @@ Braking early can make an encounter retreat. A stalking creature can follow your
 
 Install Godot **4.5.1** and its Android debug export template. Set `ANDROID_SDK_ROOT` to an SDK with platform 35, platform tools and build tools 35.0.0. Set `JAVA_HOME` to your JDK (CI uses Java 17). Run `tools/build-android.sh`, setting `GODOT_BIN` if necessary. Output is `build/android/Night-Haul.apk`.
 
-The build checks encounters, mobile controls and movement, boots the extracted APK without the source tree, and verifies the manifest and certificate. GitHub Actions also runs the APK on Android 15 at 16:9 and 20:9. It uploads screenshots and logcat with the result.
+The build checks encounters, mobile controls and movement, boots the extracted APK without the source tree, and verifies the manifest and certificate. GitHub Actions also runs the APK on Android 15 at 16:9 and 20:9. It uploads screenshots and logcat with the result, plus matching dusk and night views from the cab rendered by the desktop Compatibility renderer.
 
-`game/drive.gd` owns the trip and encounter rules. `game/3d/night3d.gd` connects the spatial scene to the simulation. The road streams nearby mesh chunks, and pine geometry is grouped into batches. The scene uses two unshadowed spotlights, simple depth fog, and Godot's Compatibility renderer. No network access is needed after installation.
+`game/drive.gd` owns the trip and encounter rules. `game/3d/night3d.gd` connects the spatial scene to the simulation. The road streams nearby mesh chunks. Its 13.8 m of crowned asphalt carries two lanes, continuous double yellow lines, white edge paint and paved shoulders. Forest geometry is grouped into MultiMeshes with distance-based LOD. The scene uses two unshadowed spotlights, distance fog and a sky shader with a baked cloud map. Ambient light and fog change with distance travelled, so every replay starts at dusk. All materials target Godot's Compatibility renderer. No network access is needed after installation.
 
-The cab model and materials, road and forest meshes and textures, road signs, creature anatomy and animation, radio, rain and sound effects were authored for this project. No stock previews, lifted game assets, or third-party 3D asset packs are shipped.
+The cab, road, signs, cloud texture, creature designs and audio were authored for Night Haul. The tree meshes and foliage are optimized derivatives of [Pine Tree 01](https://polyhaven.com/a/pine_tree_01) and [Fir Tree 01](https://polyhaven.com/a/fir_tree_01), published by Poly Haven under [CC0](https://polyhaven.com/license).

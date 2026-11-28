@@ -6,6 +6,8 @@ const Cab := preload("res://game/cab3d.gd")
 const Creature := preload("res://game/creature3d.gd")
 const HUD := preload("res://game/3d/hud.gd")
 const FILM := preload("res://game/3d/film.gdshader")
+const SKY_SHADER := preload("res://game/3d/sky.gdshader")
+const CLOUDS := preload("res://assets/3d/sky_clouds.jpg")
 const RAIN_SHADER := preload("res://game/3d/rain.gdshader")
 const ENGINE := preload("res://assets/engine.wav")
 const IMPACT := preload("res://assets/impact.wav")
@@ -16,6 +18,7 @@ const RAIN_AUDIO := preload("res://assets/3d/rain_cab.wav")
 const STATIONS := [preload("res://assets/3d/radio_1.wav"), preload("res://assets/3d/radio_2.wav")]
 const EYE := Vector3(-0.51, 2.02, 0.55)
 const NEUTRAL_PITCH := -0.09
+const LANE_ORIGIN := 2.12
 const LANE_METRES := 1.65
 const WIPE_SECONDS := 0.8
 const CLICK_KEYS := {KEY_I: "ignition", KEY_R: "radio", KEY_F: "lights", KEY_E: "wipe"}
@@ -32,6 +35,10 @@ var truck := Node3D.new()
 var camera := Camera3D.new()
 var hud := HUD.new()
 var headlights: Array[SpotLight3D] = []
+var world_lighting := Environment.new()
+var sky_material := ShaderMaterial.new()
+var sky_light := DirectionalLight3D.new()
+var last_night_amount := -1.0
 var rain_shader := ShaderMaterial.new()
 var engine: AudioStreamPlayer
 var rainfall: AudioStreamPlayer
@@ -61,6 +68,7 @@ var last_creature_point := Vector3.ZERO
 
 func _ready() -> void:
 	Input.emulate_mouse_from_touch = false
+	get_tree().quit_on_go_back = false
 	add_environment()
 	add_child(route)
 	route.stream_at(0.0)
@@ -93,40 +101,54 @@ func _ready() -> void:
 	print("Night Haul: main scene ready (", RenderingServer.get_current_rendering_method(), ")")
 
 func add_environment() -> void:
-	var ambient := WorldEnvironment.new()
-	var settings := Environment.new()
-	settings.background_mode = Environment.BG_COLOR
-	settings.background_color = Color("#0b1624")
-	settings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	settings.ambient_light_color = Color("#6d849b")
-	settings.ambient_light_energy = 0.24
-	settings.fog_enabled = true
-	settings.fog_mode = Environment.FOG_MODE_DEPTH
-	settings.fog_light_color = Color("#152432")
-	settings.fog_density = 1.0
-	settings.fog_depth_begin = 23.0
-	settings.fog_depth_end = 121.0
-	settings.fog_depth_curve = 1.3
-	ambient.environment = settings
-	add_child(ambient)
-	var moon := DirectionalLight3D.new()
-	moon.rotation_degrees = Vector3(-39.0, -34.0, 0)
-	moon.light_color = Color("#8cadd4")
-	moon.light_energy = 0.21
-	moon.shadow_enabled = false
-	add_child(moon)
+	var atmosphere := Sky.new()
+	sky_material.shader = SKY_SHADER
+	sky_material.set_shader_parameter("cloud_density", CLOUDS)
+	atmosphere.sky_material = sky_material
+	atmosphere.radiance_size = Sky.RADIANCE_SIZE_32
+	world_lighting.background_mode = Environment.BG_SKY
+	world_lighting.sky = atmosphere
+	world_lighting.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world_lighting.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	world_lighting.fog_enabled = true
+	world_lighting.fog_mode = Environment.FOG_MODE_DEPTH
+	world_lighting.fog_depth_curve = 1.38
+	world_lighting.fog_sky_affect = 0.0
+	var world := WorldEnvironment.new()
+	world.environment = world_lighting
+	add_child(world)
+	sky_light.light_cull_mask = 1
+	sky_light.rotation_degrees = Vector3(-24.0, -34.0, 0)
+	add_child(sky_light)
+	update_time_of_day(0.0)
+
+func update_time_of_day(distance: float) -> void:
+	var night_amount := smoothstep(0.03, 0.76, distance / Drive.CHECKPOINT_METRES)
+	if is_equal_approx(night_amount, last_night_amount):
+		return
+	last_night_amount = night_amount
+	sky_material.set_shader_parameter("night_amount", night_amount)
+	world_lighting.ambient_light_color = Color("#878094").lerp(Color("#536680"), night_amount)
+	world_lighting.ambient_light_energy = lerpf(0.52, 0.23, night_amount)
+	world_lighting.fog_light_color = Color("#40343e").lerp(Color("#101925"), night_amount)
+	world_lighting.fog_density = lerpf(0.8, 0.98, night_amount)
+	world_lighting.fog_depth_begin = lerpf(43.0, 25.0, night_amount)
+	world_lighting.fog_depth_end = lerpf(185.0, 127.0, night_amount)
+	sky_light.light_color = Color("#d6adb3").lerp(Color("#7697c4"), night_amount)
+	sky_light.light_energy = lerpf(0.28, 0.12, night_amount)
 
 func add_lights() -> void:
 	for side in [-1.0, 1.0]:
 		var lamp := SpotLight3D.new()
 		lamp.position = Vector3(0.87 * side, 0.83, -2.13)
-		lamp.rotation_degrees = Vector3(-4.5, side * 2.6, 0.0)
+		lamp.rotation_degrees = Vector3(-6.3, side * 2.2, 0.0)
 		lamp.light_color = Color("#ffdeb0")
-		lamp.light_energy = 8.9 if side > 0 else 7.2
+		lamp.light_energy = 6.2 if side > 0 else 5.3
 		lamp.light_specular = 0.84
-		lamp.spot_range = 90.0
+		lamp.light_cull_mask = 1
+		lamp.spot_range = 86.0
 		lamp.spot_attenuation = 0.37
-		lamp.spot_angle = 34.0
+		lamp.spot_angle = 23.0
 		lamp.spot_angle_attenuation = 0.65
 		lamp.shadow_enabled = false
 		truck.add_child(lamp)
@@ -308,7 +330,12 @@ func set_suspended(pause: bool) -> void:
 			player.stream_paused = pause
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and screen == "drive":
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if screen == "drive":
+			set_suspended(not suspended)
+		else:
+			get_tree().quit()
+	elif what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT] and screen == "drive":
 		set_suspended(true)
 
 func shutdown_audio() -> void:
@@ -373,7 +400,8 @@ func _process(dt: float) -> void:
 		print("Night Haul: drive drawn")
 
 func update_pose() -> void:
-	truck.position = route.point(drive.distance, drive.lane * LANE_METRES)
+	truck.position = route.point(drive.distance, LANE_ORIGIN + drive.lane * LANE_METRES)
+	update_time_of_day(drive.distance)
 	truck.rotation.y = float(route.heading(drive.distance)) + drive.yaw_offset
 	route.stream_at(drive.distance)
 	rain_shader.set_shader_parameter("travel_rate", drive.speed / 3.6)
@@ -391,7 +419,7 @@ func update_creature() -> void:
 	var phase := 0.0
 	var on_glass := truck.to_global(Vector3(-0.07, 0.84, -2.96))
 	if drive.active:
-		creature.position = route.point(drive.distance + drive.creature_z, drive.creature_x * LANE_METRES)
+		creature.position = route.point(drive.distance + drive.creature_z, LANE_ORIGIN + drive.creature_x * LANE_METRES)
 		last_creature_point = creature.position
 		state = "stalk"
 	elif drive.jump > 0.0:

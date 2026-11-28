@@ -134,7 +134,7 @@ func paint_card() -> void:
 	draw_rect(bounds, Color(0.014, 0.025, 0.032, 0.68))
 	var base := origin()
 	var title := "N I G H T   H A U L"
-	var sub := "COUNTY ROAD 06    /    02:17 AM"
+	var sub := "COUNTY ROAD 06    /    DUSK"
 	var note := "A night delivery. One road through the woods."
 	var button := "ENTER CAB"
 	if game.suspended:

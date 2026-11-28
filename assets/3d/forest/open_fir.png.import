@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cs3hjuag88336"
-path="res://.godot/imported/route_needles.png-661a263d31d7d7d6c2bf201f4cf60a70.ctex"
+uid="uid://b8o1383bps32a"
+path="res://.godot/imported/open_fir.png-6c2d345203f728fd0f4c6942bc000ece.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/3d/route_needles.png"
-dest_files=["res://.godot/imported/route_needles.png-661a263d31d7d7d6c2bf201f4cf60a70.ctex"]
+source_file="res://assets/3d/forest/open_fir.png"
+dest_files=["res://.godot/imported/open_fir.png-6c2d345203f728fd0f4c6942bc000ece.ctex"]
 
 [params]
 

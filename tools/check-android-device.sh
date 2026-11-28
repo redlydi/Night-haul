@@ -59,7 +59,7 @@ check_screen() {
   adb exec-out screencap -p > "$out/drive-$name.png"
   adb exec-out screencap > "$raw"
   adb logcat -d -v threadtime > "$out/logcat-$name.txt"
-  if grep -E 'SCRIPT ERROR|FATAL EXCEPTION|Failed to load script|Preload file .* does not exist|CanvasShaderGLES3: Program linking failed' "$out/logcat-$name.txt"; then
+  if grep -E 'SCRIPT ERROR|FATAL EXCEPTION|Failed to load script|Preload file .* does not exist|[[:alnum:]_]*ShaderGLES3: Program linking failed|Shader compilation failed' "$out/logcat-$name.txt"; then
     return 1
   fi
   # Screen capture confirms Android really applied the requested landscape size.

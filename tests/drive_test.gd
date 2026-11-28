@@ -34,9 +34,14 @@ func _initialize() -> void:
 	drive.step(1.7, 0.0, false, false, false)
 	check(drive.integrity < 100.0, "Ignoring a creature damages the glass")
 	drive.reset()
+	for frame in range(120):
+		drive.step(1.0 / 60.0, -1.0, false, false, false)
+	check(drive.lane <= -2.5, "Steering reaches the centre of the oncoming lane")
+	drive.reset()
 	for frame in range(60 * 240):
 		drive.step(1.0 / 60.0, 0.0, false, true, true)
 	check(drive.encounters == 5 and drive.finished, "A complete haul ends after five encounters")
+	check(absf(drive.distance - 4363.33) < 1.0, "The checkpoint is in the same place with the gas held")
 	drive.reset()
 	for frame in range(60 * 300):
 		drive.step(1.0 / 60.0, 0.0, true, false, false)
