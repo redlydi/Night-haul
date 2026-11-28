@@ -20,11 +20,13 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
       - name: Set up Godot 4.5.1 and Android build tools
         env:
           GODOT_RELEASE: https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable
         run: |
-          sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
           curl --fail --location --retry 3 "$GODOT_RELEASE/Godot_v4.5.1-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
           curl --fail --location --retry 3 "$GODOT_RELEASE/Godot_v4.5.1-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
@@ -39,7 +41,7 @@ jobs:
           path: ${{ runner.temp }}/night-haul-debug.keystore
           key: night-haul-debug-keystore-v1
       - name: Run checks and build signed APK
-        run: tools/build-android.sh
+        run: ANDROID_SDK_ROOT="${ANDROID_HOME:?Android SDK missing}" tools/build-android.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Night-Haul-Android
