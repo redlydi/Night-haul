@@ -252,9 +252,9 @@ func make_grass() -> ArrayMesh:
 		vertex(blades, bend + width * 0.65, Vector2.ZERO, shade, outwards)
 	return blades.commit()
 
-func forest_batch(parent: Node3D, mesh: Mesh, transforms: Array, near: float, far: float) -> void:
+func forest_batch(parent: Node3D, mesh: Mesh, transforms: Array, near: float, far: float) -> MultiMeshInstance3D:
 	if transforms.is_empty():
-		return
+		return null
 	var origin := Vector3.ZERO
 	for transform: Transform3D in transforms:
 		origin += transform.origin
@@ -265,6 +265,7 @@ func forest_batch(parent: Node3D, mesh: Mesh, transforms: Array, near: float, fa
 	batch.visibility_range_end = far
 	batch.visibility_range_begin_margin = 3.0
 	batch.visibility_range_end_margin = 3.0
+	return batch
 
 func make_forest(parent: Node3D, index: int) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -304,8 +305,13 @@ func make_forest(parent: Node3D, index: int) -> void:
 				var young := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(size * 1.48, size, size * 1.48))
 				saplings.append(Transform3D(young, terrain(distance, lateral)))
 		for species in range(pines.size()):
-			forest_batch(parent, pines[species], variants[species], 0.0, 73.0)
-			forest_batch(parent, distant_pines[species], variants[species], 73.0, 185.0)
+			var detailed := forest_batch(parent, pines[species], variants[species], 0.0, 73.0)
+			if detailed != null:
+				var simple := forest_batch(parent, distant_pines[species], variants[species], 73.0, 185.0)
+				# Godot measures the LOD threshold from the bounds' centre.
+				var bounds := detailed.multimesh.get_aabb().merge(simple.multimesh.get_aabb())
+				detailed.multimesh.custom_aabb = bounds
+				simple.multimesh.custom_aabb = bounds
 			forest_batch(parent, distant_pines[species], background[species], 0.0, 200.0)
 		forest_batch(parent, distant_pines[1], saplings, 0.0, 90.0)
 		forest_batch(parent, verge_grass, tufts, 0.0, 70.0)
