@@ -1,0 +1,119 @@
+name: Android APK
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - name: Set up Godot 4.5.1 and Android build tools
+        env:
+          GODOT_RELEASE: https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable
+        run: |
+          curl --fail --location --retry 3 "$GODOT_RELEASE/Godot_v4.5.1-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          curl --fail --location --retry 3 "$GODOT_RELEASE/Godot_v4.5.1-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          mv "$RUNNER_TEMP/godot/Godot_v4.5.1-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.5.1.stable"
+          unzip -p "$RUNNER_TEMP/templates.tpz" templates/android_debug.apk > "$HOME/.local/share/godot/export_templates/4.5.1.stable/android_debug.apk"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/night-haul-debug.keystore" >> "$GITHUB_ENV"
+      - name: Restore prototype signing key
+        id: signing-key
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/night-haul-debug.keystore
+          key: night-haul-debug-keystore-v1
+      - name: Require the original signing key for this prototype update
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1 && steps.signing-key.outputs.cache-hit != 'true'
+        run: |
+          echo "::error::The signing key for the previous prototype is unavailable. Restore it before building an in-place update."
+          exit 1
+      - name: Download the previous prototype for upgrade verification
+        id: previous-apk
+        continue-on-error: true
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1
+        uses: actions/download-artifact@v4
+        with:
+          name: Night-Haul-Android
+          run-id: 46263335579
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-apk
+      - name: Run checks and build signed APK
+        run: ANDROID_SDK_ROOT="${ANDROID_HOME:?Android SDK missing}" tools/build-android.sh
+      - name: Verify that the installed prototype can be upgraded
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 1
+        run: |
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          cert() { "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+          expected=c79e1ccebc26e7178cf3f1c513c566707928c5176d9a2fc8ea2d8e9671981d71
+          new="$(cert build/android/Night-Haul.apk)"
+          test "$new" = "$expected"
+          previous="$RUNNER_TEMP/previous-apk/Night-Haul.apk"
+          if [[ -f "$previous" ]]; then
+            test "$(cert "$previous")" = "$new"
+          fi
+          echo "Verified matching APK certificate SHA-256: $new"
+      - name: Include the radio attribution with the APK
+        run: cp assets/3d/radio/CREDITS.md build/android/Radio-Credits.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Night-Haul-Android
+          path: |
+            build/android/Night-Haul.apk
+            build/android/Radio-Credits.md
+          if-no-files-found: error
+
+      - name: Capture the cab, radio and story
+        run: |
+          timeout 100 xvfb-run -a godot --resolution 960x540 --audio-driver Dummy --script tests/visual_capture.gd > build/visual-preview.log 2>&1 || { cat build/visual-preview.log; exit 1; }
+          cat build/visual-preview.log
+          if grep -Eq 'SCRIPT ERROR|(^|[[:space:]])ERROR:' build/visual-preview.log; then
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Night-Haul-last-transmission
+          path: build/visual-preview/
+          if-no-files-found: error
+
+      - name: Enable Android emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Check on Android 15
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swangle -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: tools/check-android-device.sh build/android/Night-Haul.apk "$RUNNER_TEMP/previous-apk/Night-Haul.apk"
+      - name: Upload Android screenshots and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Night-Haul-Android-diagnostics
+          path: build/android-device/
+          if-no-files-found: ignore
