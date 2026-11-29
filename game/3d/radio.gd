@@ -51,7 +51,7 @@ const STATIONS := [
 ]
 
 var powered := false
-var volume := 0.68
+var volume := 0.82
 var signal_strength := 1.0
 var station_index := 0
 var station_name: String:
@@ -77,6 +77,7 @@ var story_interference := 0.0
 var _mixed_signal := 1.0
 var _tune_remaining := 0.0
 var _suspended := false
+var _mix_confirmed := false
 
 func _init() -> void:
 	_track_indices.resize(STATIONS.size())
@@ -89,8 +90,9 @@ func _ready() -> void:
 	var bus := AudioServer.bus_count
 	AudioServer.add_bus()
 	AudioServer.set_bus_name(bus, _bus_name)
-	_highpass.resonance = 0.25
-	_lowpass.resonance = 0.25
+	AudioServer.set_bus_send(bus, &"Master")
+	_highpass.resonance = 0.9
+	_lowpass.resonance = 0.9
 	AudioServer.add_bus_effect(bus, _highpass)
 	AudioServer.add_bus_effect(bus, _lowpass)
 	_program.name = "Program"
@@ -176,6 +178,11 @@ func _process(delta: float) -> void:
 	_mixed_signal = move_toward(_mixed_signal, signal_strength, delta * 2.8)
 	_tune_remaining = maxf(0.0, _tune_remaining - delta)
 	_apply_mix()
+	if OS.is_debug_build() and not _mix_confirmed and story_interference < 0.1:
+		var bus := AudioServer.get_bus_index(_bus_name)
+		if AudioServer.get_bus_peak_volume_left_db(bus, 0) > -29.0:
+			_mix_confirmed = true
+			print("Night Haul: radio signal reached mix")
 
 func _selected_track() -> Array:
 	return STATIONS[station_index].tracks[_track_indices[station_index]]
@@ -193,9 +200,11 @@ func _on_track_finished() -> void:
 
 func _apply_mix() -> void:
 	var tuning := _tune_remaining / TUNE_SECONDS
-	var clarity := _mixed_signal * (1.0 - tuning * 0.84) * (1.0 - story_interference)
+	var clarity := _mixed_signal * (1.0 - tuning * 0.74)
 	var is_voice := station_index == DISPATCH or station_index == UNKNOWN_SIGNAL
-	_highpass.cutoff_hz = 310.0 if is_voice else 145.0
-	_lowpass.cutoff_hz = lerpf(880.0, 3700.0 if is_voice else 5300.0, clarity)
-	_program.volume_db = linear_to_db(maxf(0.0001, volume * lerpf(0.13, 0.74, clarity) * (1.0 - story_interference)))
-	_static.volume_db = linear_to_db(maxf(0.0001, volume * (pow(1.0 - clarity, 2.1) * 0.42 + 0.009)))
+	_highpass.cutoff_hz = 230.0 if is_voice else 70.0
+	_lowpass.cutoff_hz = lerpf(2150.0, 3900.0 if is_voice else 7300.0, clarity)
+	var station_gain := lerpf(0.76, 1.0, clarity) * lerpf(1.0, 0.46, tuning)
+	_program.volume_db = linear_to_db(maxf(0.0001, volume * station_gain * (1.0 - story_interference)))
+	var interference := maxf(1.0 - clarity, story_interference)
+	_static.volume_db = linear_to_db(maxf(0.0001, volume * (pow(interference, 2.1) * 0.17 + 0.005)))

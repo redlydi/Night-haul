@@ -27,6 +27,9 @@ var dome_rocker: Node3D
 var radio_display: Label3D
 var glass_material: ShaderMaterial
 var dash_light: OmniLight3D
+var cabin_fill: OmniLight3D
+var dark_trim: Array[Dictionary] = []
+var night_level := -1.0
 var dome_light: OmniLight3D
 var dome_diffuser: StandardMaterial3D
 var gauge_faces: Array[StandardMaterial3D] = []
@@ -61,9 +64,9 @@ func _ready() -> void:
 	radio_display.modulate = Color("#98d2b1")
 	radio_display.layers = INTERIOR_LAYER
 	add_child(radio_display)
-	cabin_light(Vector3(-0.320, 2.29, 0.42), Color("#bac9db"), 0.20, 2.58)
-	dash_light = cabin_light(Vector3(-0.35, 1.99, -0.324), Color("#f5bb7c"), 0.25, 1.30)
-	dome_light = cabin_light(Vector3(-0.016, 2.49, -0.82), Color("#ffd89f"), 1.5, 2.75)
+	cabin_fill = cabin_light(Vector3(-0.320, 2.29, 0.42), Color("#bac9db"), 0.09, 2.58)
+	dash_light = cabin_light(Vector3(-0.35, 1.99, -0.324), Color("#f5bb7c"), 0.14, 0.92)
+	dome_light = cabin_light(Vector3(-0.016, 2.49, -0.82), Color("#ffd89f"), 2.6, 2.75)
 	set_dome_light(false)
 	for key in ["ignition", "lights", "wipe"]:
 		var at: Vector3 = SWITCHES[key]
@@ -85,10 +88,25 @@ func shade_interior(model: Node3D) -> void:
 				tuned.emission_energy_multiplier *= 0.85 if powered_dial else 0.32
 				if powered_dial:
 					gauge_faces.append(tuned)
-				if mesh.name == "DomeLens":
+				elif mesh.name == "DomeLens":
 					dome_diffuser = tuned
+				else:
+					dark_trim.append({"material": tuned, "color": tuned.albedo_color,
+						"emission": tuned.emission_energy_multiplier})
 				interior_materials[source] = tuned
 			mesh.set_surface_override_material(surface, interior_materials[source])
+
+func set_night_level(amount: float) -> void:
+	if absf(night_level - amount) < 0.01 and amount < 1.0:
+		return
+	night_level = amount
+	cabin_fill.light_energy = lerpf(0.09, 0.013, amount)
+	for trim in dark_trim:
+		var material: StandardMaterial3D = trim.material
+		var tint: Color = trim.color
+		var brightness := lerpf(0.88, 0.42, amount)
+		material.albedo_color = Color(tint.r * brightness, tint.g * brightness, tint.b * brightness, tint.a)
+		material.emission_energy_multiplier = trim.emission * lerpf(0.78, 0.07, amount)
 
 func interaction_points() -> Dictionary:
 	return SWITCHES
@@ -122,7 +140,7 @@ func update_cab(speed: float, steering: float, wiper_phase: float, ignition: boo
 		gauges_powered = ignition
 		for face in gauge_faces:
 			face.emission_energy_multiplier = 0.85 if ignition else 0.015
-	dash_light.light_energy = 0.31 if ignition else 0.11
+	dash_light.light_energy = lerpf(0.17, 0.05, clampf(night_level, 0.0, 1.0)) if ignition else 0.014
 	radio_display.visible = radio > 0
 	light_rocker.rotation.x = 0.22 if lamps_on else -0.22
 	wiper_rocker.rotation.x = 0.22 if wiper_phase > 0.0 else -0.22

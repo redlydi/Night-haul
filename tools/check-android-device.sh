@@ -60,6 +60,7 @@ check_screen() {
   adb exec-out screencap > "$raw"
   adb shell input tap "$((physical_width - 119))" 48
   wait_for_log 'Night Haul: radio playing'
+  wait_for_log 'Night Haul: radio signal reached mix'
   adb shell input tap "$((physical_width - 48))" 181
   wait_for_log 'Night Haul: radio tuned'
   adb exec-out screencap -p > "$out/radio-$name.png"

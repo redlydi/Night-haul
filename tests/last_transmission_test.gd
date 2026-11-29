@@ -9,7 +9,7 @@ func _initialize() -> void:
 		var events := []
 		for tick in range(601):
 			var distance := minf(tick * 0.5 * speed, 4364.0)
-			var event := story.update(0.5, distance)
+			var event := story.update(0.5, distance, speed)
 			if event != "":
 				events.append(event)
 		if events != EXPECTED or not story.complete():

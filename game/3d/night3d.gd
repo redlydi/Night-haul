@@ -20,6 +20,8 @@ const Mirrors := preload("res://game/3d/cab_mirrors.gd")
 const MISSING_TRUCK := preload("res://assets/3d/story/missing-truck.ogg")
 const DO_NOT_LOOK := preload("res://assets/3d/story/do-not-look.ogg")
 const KEEP_DRIVING := preload("res://assets/3d/story/keep-driving.ogg")
+const SHOULDER_RUSTLE := preload("res://assets/3d/story/shoulder-rustle.ogg")
+const MIRROR_KNOCKS := preload("res://assets/3d/story/mirror-knocks.ogg")
 const Story := preload("res://game/3d/last_transmission.gd")
 const Figure := preload("res://game/3d/roadside_figure.gd")
 const VHS_MODES := ["OFF", "SUBTLE", "STRONG"]
@@ -71,6 +73,8 @@ var roadside := Figure.new()
 var reflection := Figure.new()
 var chapter_audio: AudioStreamPlayer
 var chapter_voice: AudioStreamPlayer
+var chapter_cue: AudioStreamPlayer
+var lamp_drop := 0.0
 var broadcast := ""
 var broadcast_left := 0.0
 var interference_target := 0.0
@@ -127,10 +131,11 @@ func _ready() -> void:
 	shriek.volume_db = -3.0
 	creature.add_child(shriek)
 	engine = audio(loop(ENGINE), -24.0)
-	rainfall = audio(loop(RAIN_AUDIO), -7.0)
+	rainfall = audio(loop(RAIN_AUDIO), -17.0)
 	add_child(radio)
 	chapter_audio = audio(loop_story_static(), -22.0)
-	chapter_voice = audio(null, -10.0)
+	chapter_voice = audio(null, -7.0)
+	chapter_cue = audio(null, -12.0)
 	add_child(roadside)
 	roadside.hide()
 	reflection.name = "MirrorFigure"
@@ -172,6 +177,7 @@ func update_time_of_day(distance: float) -> void:
 	if is_equal_approx(night_amount, last_night_amount):
 		return
 	last_night_amount = night_amount
+	cab.set_night_level(night_amount)
 	sky_material.set_shader_parameter("night_amount", night_amount)
 	route.mist.set_night_amount(night_amount)
 	var water_horizon := Color("#637081").lerp(Color("#26364d"), night_amount)
@@ -375,6 +381,7 @@ func start_run(with_story: bool = true) -> void:
 	radio.story_interference = 0.0
 	roadside.hide()
 	reflection.hide()
+	lamp_drop = 0.0
 	drive.speed = 0.0
 	result = ""
 	bump = 0.0
@@ -458,7 +465,7 @@ func set_suspended(pause: bool) -> void:
 	held_actions.clear()
 	overlay_touches.clear()
 	look_touches.clear()
-	for player in [engine, rainfall, effects, shriek, chapter_audio, chapter_voice]:
+	for player in [engine, rainfall, effects, shriek, chapter_audio, chapter_voice, chapter_cue]:
 		if is_instance_valid(player):
 			player.stream_paused = pause
 
@@ -474,7 +481,7 @@ func _notification(what: int) -> void:
 func shutdown_audio() -> void:
 	if radio.powered:
 		radio.toggle_power()
-	for player in [engine, rainfall, effects, shriek, chapter_audio, chapter_voice]:
+	for player in [engine, rainfall, effects, shriek, chapter_audio, chapter_voice, chapter_cue]:
 		if is_instance_valid(player):
 			player.stop()
 
@@ -489,6 +496,8 @@ func _physics_process(dt: float) -> void:
 	wiper = maxf(0.0, wiper - dt)
 	coolant = move_toward(coolant, 0.68 + drive.speed * 0.001 if ignition else 0.0, dt * 0.029)
 	radio.update_reception(drive.distance / 1000.0, 0.64)
+	rainfall.volume_db = move_toward(rainfall.volume_db, -22.0 if radio.powered else -17.0, dt * 11.0)
+	lamp_drop = move_toward(lamp_drop, 0.0, dt * 1.7)
 	if chapter_started:
 		update_chapter(dt)
 		if drive.finished and not chapter.complete():
@@ -504,7 +513,7 @@ func _physics_process(dt: float) -> void:
 		print("Night Haul: truck underway")
 	if ignition:
 		engine.pitch_scale = lerpf(0.60, 1.37, drive.speed / 110.0)
-		engine.volume_db = lerpf(-25.0, -12.0, drive.speed / 110.0)
+		engine.volume_db = lerpf(-30.0, -17.0, drive.speed / 110.0) - (3.0 if radio.powered else 0.0)
 	if drive.result != result:
 		result = drive.result
 		if result in ["latch", "claw"]:
@@ -529,7 +538,7 @@ func _physics_process(dt: float) -> void:
 func update_chapter(dt: float) -> void:
 	broadcast_left = maxf(0.0, broadcast_left - dt)
 	radio.story_interference = move_toward(radio.story_interference, interference_target, dt * 0.35)
-	match chapter.update(dt, drive.distance):
+	match chapter.update(dt, drive.distance, drive.speed / 3.6):
 		"static":
 			interference_target = 0.38
 			chapter_audio.volume_db = -29.0
@@ -541,27 +550,36 @@ func update_chapter(dt: float) -> void:
 				12.0, MISSING_TRUCK)
 		"figure":
 			var at: float = chapter.figure_distance
-			roadside.position = route.terrain(at, route.ROAD_EDGE - 3.0)
+			roadside.position = route.terrain(at, clampf(LANE_ORIGIN + drive.lane * LANE_METRES + 4.6, 5.5, 11.2))
 			roadside.rotation.y = route.heading(at) - PI * 0.38
+			roadside.scale = Vector3.ONE * 1.19
 			roadside.show()
+			play_chapter_cue(SHOULDER_RUSTLE)
 			interference_target = 0.54
 			chapter_audio.volume_db = -31.0
 		"vanish":
 			roadside.hide()
+			lamp_drop = 0.46
 		"warning":
 			interference_target = 1.0
 			chapter_audio.volume_db = -23.0
 			transmit("Неизвестный голос: не смотри в зеркало.", 7.0, DO_NOT_LOOK)
 		"reflection":
+			reflection.position = mirrors.figure_position()
 			reflection.show()
-			vhs_tracking = 0.78
-			chapter_audio.volume_db = -17.0
+			play_chapter_cue(MIRROR_KNOCKS)
+			vhs_tracking = 0.8
+			chapter_audio.volume_db = -23.0
 		"silence":
 			reflection.hide()
 			chapter_audio.stop()
 		"restore":
 			interference_target = 0.0
 			transmit("Диспетчер: NH-19, если слышишь меня, продолжай ехать.", 6.0, KEEP_DRIVING)
+
+func play_chapter_cue(stream: AudioStream) -> void:
+	chapter_cue.stream = stream
+	chapter_cue.play()
 
 func transmit(line: String, seconds: float, voice: AudioStream) -> void:
 	chapter_voice.stream = voice
@@ -602,8 +620,10 @@ func update_pose() -> void:
 	rain_shader.set_shader_parameter("road_distance", drive.distance)
 
 func update_cab(delta: float = 0.0) -> void:
-	for lamp in headlights:
+	for index in range(headlights.size()):
+		var lamp := headlights[index]
 		lamp.visible = lamps
+		lamp.light_energy = (5.3 if index == 0 else 6.2) * (1.0 - lamp_drop)
 	rain_shader.set_shader_parameter("lamp_amount", float(lamps))
 	var wipe_phase := 1.0 - wiper / WIPE_SECONDS if wiper > 0.0 else 0.0
 	cab.update_cab(drive.speed, drive.steering, wipe_phase, ignition, int(radio.powered), lamps,

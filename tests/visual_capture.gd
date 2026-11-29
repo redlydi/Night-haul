@@ -1,4 +1,6 @@
 extends SceneTree
+
+const Story := preload("res://game/3d/last_transmission.gd")
 ## Render the production interior, radio tray, mirrors and VHS modes.
 
 const OUTPUT := "res://build/visual-preview"
@@ -65,14 +67,19 @@ func capture() -> void:
 	game.update_chapter(34.0)
 	if not await capture_story_frame("chapter-dispatch"):
 		return
-	game.update_chapter(40.0)
+	game.update_chapter(Story.DISPATCH_TO_FIGURE)
 	if not await capture_story_frame("chapter-roadside"):
 		return
-	game.update_chapter(53.0)
-	game.update_chapter(28.0)
+	var at: float = game.chapter.figure_distance
+	game.drive.distance = at - 20.0
+	game.update_pose()
+	if not await capture_story_frame("chapter-roadside-approach"):
+		return
+	game.update_chapter(Story.FIGURE_TIMEOUT)
+	game.update_chapter(Story.VANISH_TO_WARNING)
 	game.look_target = Vector2(0.47, 0.0)
 	game.look_live = game.look_target
-	game.update_chapter(7.5)
+	game.update_chapter(Story.WARNING_TO_MIRROR)
 	if not await capture_story_frame("chapter-reflection"):
 		return
 	game.shutdown_audio()

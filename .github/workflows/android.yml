@@ -54,7 +54,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: Night-Haul-Android
-          run-id: 46237869209
+          run-id: 46263335579
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous-apk
       - name: Run checks and build signed APK

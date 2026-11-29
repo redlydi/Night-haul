@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Story := preload("res://game/3d/last_transmission.gd")
+
 func _initialize() -> void:
 	call_deferred("run")
 
@@ -106,6 +108,14 @@ func run() -> void:
 	game.set_physics_process(false)
 	game.start_run()
 	game.toggle_cab("ignition")
+	if game.cab.dome_light.visible:
+		fail("The dome light must remain off at night")
+		return
+	game.toggle_cab("dome")
+	if not game.cab.dome_light.visible:
+		fail("The dome switch must illuminate the cabin independently")
+		return
+	game.toggle_cab("dome")
 	game.update_chapter(78.0)
 	game.update_chapter(34.0)
 	if not game.broadcast.contains("NH-19") or not game.chapter_voice.playing:
@@ -113,20 +123,20 @@ func run() -> void:
 		return
 	game.toggle_cab("radio_tune_next")
 	game.toggle_cab("radio")
-	game.update_chapter(40.0)
+	game.update_chapter(Story.DISPATCH_TO_FIGURE)
 	if not game.roadside.visible or not is_zero_approx(game.drive.distance):
 		fail("The stationary player must still see the roadside figure")
 		return
-	game.update_chapter(53.0)
-	game.update_chapter(28.0)
+	game.update_chapter(Story.FIGURE_TIMEOUT)
+	game.update_chapter(Story.VANISH_TO_WARNING)
 	if game.roadside.visible or not game.broadcast.contains("зеркало") or not game.chapter_voice.playing:
 		fail("The warning must play after the figure vanishes even with the radio off")
 		return
-	game.update_chapter(7.5)
+	game.update_chapter(Story.WARNING_TO_MIRROR)
 	if not game.reflection.visible or game.vhs_tracking <= 0.0:
 		fail("The reflection and tracking loss must start together")
 		return
-	game.update_chapter(1.25)
+	game.update_chapter(Story.MIRROR_SECONDS)
 	if game.reflection.visible:
 		fail("The mirror figure must disappear after the brief reflection")
 		return

@@ -92,3 +92,11 @@ func release_views() -> void:
 			view.glass.material_override = null
 		view.material.set_shader_parameter("rear_view", null)
 	views.clear()
+
+func figure_position() -> Vector3:
+	for view in views:
+		if shows_glass(view):
+			return view.pose * Vector3(0.0, -0.88, -4.2)
+	if not views.is_empty():
+		return views[0].pose * Vector3(0.0, -0.88, -4.2)
+	return Vector3(-1.35, -0.25, 5.6)

@@ -88,7 +88,7 @@ func run() -> void:
 		fail("Power-off should stop both radio audio layers")
 		return
 	radio.queue_free()
-	await process_frame
+	await create_timer(0.18).timeout
 	print("Night Haul radio checks: offline playlists, tuner, storm reception, volume, auto advance and pause passed")
 	quit(0)
 
