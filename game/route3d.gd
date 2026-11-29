@@ -1,19 +1,27 @@
 extends Node3D
 
 const DriveModel := preload("res://game/drive.gd")
+const RoadProfile := preload("res://game/route_profile.gd")
 ## Longitudinal metres follow the centreline. Positive lateral is driver's right.
 
-const CHUNK := 68.0
-const ROAD_EDGE := 6.90
-const STRIDE := 16
+const CHUNK := RoadProfile.CHUNK
+const ROAD_EDGE := RoadProfile.PAVEMENT_EDGE
+const STRIDE := 32
 const SIDES := [-1.0, 1.0]
+const GROUND_WIDTHS := [0.0, RoadProfile.WHITE_LINE, 10.144, ROAD_EDGE,
+	ROAD_EDGE + RoadProfile.GRAVEL_WIDTH, ROAD_EDGE + 4.0, ROAD_EDGE + 6.4,
+	ROAD_EDGE + 10.0, ROAD_EDGE + 16.0, ROAD_EDGE + 24.0, ROAD_EDGE + 38.0,
+	ROAD_EDGE + 55.0, ROAD_EDGE + 69.0]
 const ASPHALT = preload("res://assets/3d/route_asphalt.jpg")
 const ROUGHNESS = preload("res://assets/3d/route_roughness.jpg")
-const SOIL = preload("res://assets/3d/route_soil.jpg")
+const SOIL := preload("res://assets/3d/forest/forest_floor.jpg")
+const SOIL_NORMAL := preload("res://assets/3d/forest/forest_floor_normal.jpg")
+const GROUND_MIST := preload("res://game/3d/ground_mist.gd")
+const OAKS := preload("res://game/route_oaks.gd")
+const UNDERGROWTH := preload("res://game/route_undergrowth.gd")
 const BARK = preload("res://assets/3d/route_bark.jpg")
 const BEND = preload("res://assets/3d/route_bend.jpg")
 const COUNTY = preload("res://assets/3d/route_county.jpg")
-const PUDDLES = preload("res://game/route_puddles.gdshader")
 const CHECKPOINT = preload("res://assets/3d/route_checkpoint.jpg")
 
 var chunks: Dictionary = {}
@@ -29,12 +37,14 @@ var road_signs: Array[StandardMaterial3D] = []
 const FOREST_CLOSE := [
 	preload("res://assets/3d/forest/scots_pine.glb"),
 	preload("res://assets/3d/forest/silver_fir.glb"),
-	preload("res://assets/3d/forest/open_fir.glb")
+	preload("res://assets/3d/forest/open_fir.glb"),
+	preload("res://assets/3d/forest/norway_spruce.glb")
 ]
 const FOREST_FAR := [
 	preload("res://assets/3d/forest/scots_pine_far.glb"),
 	preload("res://assets/3d/forest/silver_fir_far.glb"),
-	preload("res://assets/3d/forest/open_fir_far.glb")
+	preload("res://assets/3d/forest/open_fir_far.glb"),
+	preload("res://assets/3d/forest/norway_spruce_far.glb")
 ]
 var pines: Array[Mesh] = []
 var distant_pines: Array[Mesh] = []
@@ -48,18 +58,21 @@ var insulator_mesh: CylinderMesh
 var transformer_mesh: CylinderMesh
 var wire_mesh: CylinderMesh
 var crossarm_mesh: BoxMesh
-var wet_patch: ShaderMaterial
+var mist := GROUND_MIST.new()
+var undergrowth := UNDERGROWTH.new()
 
 func _ready() -> void:
 	asphalt = ShaderMaterial.new()
 	asphalt.shader = preload("res://game/route_asphalt.gdshader")
 	asphalt.set_shader_parameter("aggregate", ASPHALT)
 	asphalt.set_shader_parameter("weather", ROUGHNESS)
+	asphalt.set_shader_parameter("edge_line_metres", RoadProfile.WHITE_LINE)
 	gravel = material(Color("#e5d9be"), preload("res://assets/3d/route_gravel.jpg"))
 	gravel.vertex_color_use_as_albedo = true
-	wet_patch = ShaderMaterial.new()
-	wet_patch.shader = PUDDLES
-	soil = material(Color.WHITE, SOIL)
+	soil = material(Color("#999b98"), SOIL, 0.81)
+	soil.normal_enabled = true
+	soil.normal_texture = SOIL_NORMAL
+	soil.normal_scale = 0.52
 	soil.vertex_color_use_as_albedo = true
 	bark = material(Color.WHITE, BARK)
 	bark.vertex_color_use_as_albedo = true
@@ -88,6 +101,10 @@ func _ready() -> void:
 	crossarm_mesh = box_mesh(Vector3(2.15, 0.105, 0.122), galvanized)
 	stream_at(0.0)
 
+func set_wet_sky(horizon: Color, zenith: Color) -> void:
+	asphalt.set_shader_parameter("reflection_horizon", horizon)
+	asphalt.set_shader_parameter("reflection_zenith", zenith)
+
 func centerline(distance: float) -> Vector3:
 	var x := 28.0 * (cos(distance * 0.015) - 1.0)
 	x += 22.0 * (sin(distance * 0.008) - sin(distance * 0.015) * (8.0 / 15.0))
@@ -102,17 +119,24 @@ func heading(distance: float) -> float:
 func point(distance: float, lateral: float = 0.0) -> Vector3:
 	var yaw := heading(distance)
 	var surface := centerline(distance) + Vector3(cos(yaw), 0.0, -sin(yaw)) * lateral
-	surface.y -= 0.019 * minf(absf(lateral), ROAD_EDGE)
+	var crossfall := minf(absf(lateral), ROAD_EDGE)
+	surface.y -= 0.018 * minf(crossfall, RoadProfile.WHITE_LINE)
+	surface.y -= 0.025 * maxf(crossfall - RoadProfile.WHITE_LINE, 0.0)
 	return surface
 
 func terrain(distance: float, lateral: float) -> Vector3:
 	var p := point(distance, lateral)
-	var dist := absf(lateral)
-	var verge := clampf((dist - ROAD_EDGE) / 4.8, 0.0, 1.0)
-	var bank := smoothstep(10.5, 25.0, dist)
-	var hills := 2.6 + 1.19 * sin(distance * 0.054 + lateral * 0.17)
-	hills += 0.7 * cos(distance * 0.091 - lateral * 0.31)
-	p.y += -0.52 * verge + bank * hills
+	var offset := maxf(absf(lateral) - ROAD_EDGE, 0.0)
+	var side := signf(lateral)
+	var cut := 0.5 + 0.5 * sin(distance * 0.021 + side * 1.7)
+	var ditch := 1.0 - smoothstep(4.6, 10.0, offset)
+	p.y -= (0.52 + 0.37 * cut) * smoothstep(0.0, 3.8, offset) * ditch
+	var bank := 1.1 + 3.1 * smoothstep(0.20, 0.91, cut)
+	bank += 0.78 * sin(distance * 0.054 + side * 1.3 + offset * 0.12)
+	p.y += (smoothstep(5.0, 17.0, offset) - 0.31 * smoothstep(23.0, 60.0, offset)) * bank
+	var hills := 3.2 * sin(distance * 0.018 + lateral * 0.055)
+	hills += 1.47 * cos(distance * 0.031 - lateral * 0.13)
+	p.y += smoothstep(10.0, 53.0, offset) * hills
 	return p
 
 func stream_at(distance: float) -> void:
@@ -161,9 +185,11 @@ func build_chunk(index: int) -> Node3D:
 	add_child(chunk)
 	var start := float(index) * CHUNK
 	make_ground(chunk, start)
-	make_puddles(chunk, index)
 	make_forest(chunk, index)
 	make_details(chunk, index)
+	OAKS.add_to_chunk(self, chunk, index, CHUNK)
+	undergrowth.add_to_chunk(self, chunk, index, CHUNK, ROAD_EDGE)
+	mist.add_to_chunk(self, chunk, index, CHUNK)
 	return chunk
 
 func begin_surface(mat: Material) -> SurfaceTool:
@@ -198,28 +224,61 @@ func make_ground(parent: Node3D, start: float) -> void:
 	var road := begin_surface(asphalt)
 	var shoulder := begin_surface(gravel)
 	var verge := begin_surface(soil)
-	var widths := [0.0, ROAD_EDGE, 8.18, 10.5, 15.0, 23.0, 35.0, 55.0, 76.0]
-	for row in range(STRIDE):
-		var s0 := start + CHUNK * float(row) / STRIDE
-		var s1 := start + CHUNK * float(row + 1) / STRIDE
-		for side: float in SIDES:
-			for band in range(widths.size() - 1):
-				var near_width: float = side * widths[band]
-				var far_width: float = side * widths[band + 1]
-				var left := minf(near_width, far_width)
-				var right := maxf(near_width, far_width)
-				var a := terrain(s0, left)
-				var b := terrain(s0, right)
-				var c := terrain(s1, right)
-				var d := terrain(s1, left)
+	var contact := PackedVector3Array()
+	for side: float in SIDES:
+		var back := ground_row(start, side)
+		for row in range(STRIDE):
+			var s0 := start + CHUNK * float(row) / STRIDE
+			var s1 := start + CHUNK * float(row + 1) / STRIDE
+			var ahead := ground_row(s1, side)
+			for band in range(GROUND_WIDTHS.size() - 1):
+				var near := band if side > 0.0 else band + 1
+				var far := band + 1 if side > 0.0 else band
+				var left: float = side * GROUND_WIDTHS[near]
+				var right: float = side * GROUND_WIDTHS[far]
+				var a := back[near]
+				var b := back[far]
+				var c := ahead[far]
+				var d := ahead[near]
 				var normal := (b - a).cross(d - a).normalized()
-				var surface := road if band == 0 else (shoulder if band == 1 else verge)
-				var scale_uv := 1.0 if band == 0 else (2.8 if band == 1 else 4.2)
-				quad(surface, a, b, c, d, left / scale_uv, s0 / scale_uv,
-					right / scale_uv, s1 / scale_uv, Color.WHITE, Color.WHITE, normal)
-	add_mesh(parent, road.commit())
-	add_mesh(parent, shoulder.commit())
-	add_mesh(parent, verge.commit())
+				var surface := road if band < 3 else (shoulder if band == 3 else verge)
+				var scale_uv := 1.0 if band < 3 else (2.8 if band == 3 else 4.2)
+				quad(surface, a, b, c, d, left / scale_uv, s0 / scale_uv, right / scale_uv, s1 / scale_uv,
+					ground_tint(band, s0, side), ground_tint(band, s1, side), normal)
+				if band < 6:
+					contact.append_array(PackedVector3Array([a, c, b, a, d, c]))
+			back = ahead
+	add_mesh(parent, road.commit()).name = "Pavement"
+	add_mesh(parent, shoulder.commit()).name = "GravelVerge"
+	verge.generate_normals()
+	verge.generate_tangents()
+	add_mesh(parent, verge.commit()).name = "Terrain"
+	add_collision(parent, "RoadGround", contact)
+
+func ground_row(distance: float, side: float) -> PackedVector3Array:
+	var row := PackedVector3Array()
+	for width: float in GROUND_WIDTHS:
+		row.append(terrain(distance, side * width))
+	return row
+
+func ground_tint(band: int, distance: float, side: float) -> Color:
+	if band < 3:
+		return Color.WHITE
+	var wetness := 0.5 + 0.5 * sin(distance * 0.087 + side * 3.8)
+	if band == 3:
+		return Color("#aaa289").lerp(Color("#665f4f"), wetness)
+	return Color("#aaa594").lerp(Color("#565e43"), wetness)
+
+func add_collision(parent: Node3D, body_name: String, faces: PackedVector3Array, two_sided := false) -> void:
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	shape.backface_collision = two_sided
+	var body := StaticBody3D.new()
+	body.name = body_name
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	body.add_child(collider)
+	parent.add_child(body)
 
 func forest_mesh(scene: PackedScene) -> Mesh:
 	var root := scene.instantiate()
@@ -272,38 +331,50 @@ func make_forest(parent: Node3D, index: int) -> void:
 	rng.seed = 71719 + index * 283
 	var start := float(index) * CHUNK
 	for side: float in SIDES:
-		var variants: Array[Array] = [[], [], []]
-		var background: Array[Array] = [[], [], []]
+		var variants: Array[Array] = []
+		var background: Array[Array] = []
+		for species in range(pines.size()):
+			variants.append([])
+			background.append([])
 		var saplings: Array = []
 		var tufts: Array = []
-		for band in range(4):
-			var spacing: float = [8.5, 7.8, 6.7, 5.8][band]
-			var offset: float = [5.9, 13.0, 24.0, 38.0][band]
+		# The near rows retain branch meshes. Deeper groves build the skyline with silhouettes.
+		var spacings := [8.4, 8.6, 7.5, 6.8, 6.3]
+		var setbacks := [4.8, 12.7, 23.0, 37.0, 51.0]
+		for band in range(spacings.size()):
+			var spacing: float = spacings[band]
+			var offset: float = setbacks[band]
 			for cell in range(floori(CHUNK / spacing)):
-				if rng.randf() < 0.14:
-					continue
 				var distance := start + (cell + rng.randf()) * spacing
-				var lateral := side * (ROAD_EDGE + offset + rng.randf_range(-1.8, 4.4))
+				var patch := sin(distance * 0.036 + side * 2.1 + band * 1.35)
+				if rng.randf() < lerpf(0.04, 0.27, smoothstep(-0.7, 0.85, patch)):
+					continue
+				var edge := ROAD_EDGE
+				var lateral := side * (edge + offset + rng.randf_range(-2.1, 4.0))
 				var species := rng.randi_range(0, pines.size() - 1)
-				var height := rng.randf_range(13.0, 24.0)
+				var height := rng.randf_range(16.0, 30.0) + patch * 1.6
 				var scale_y := height / pines[species].get_aabb().size.y
-				var width := scale_y * rng.randf_range(0.84, 1.25)
+				var width := scale_y * rng.randf_range(0.69, 1.13)
 				var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(width, scale_y, width))
-				var xform := Transform3D(basis, terrain(distance, lateral) - Vector3.UP * 0.17)
+				var xform := Transform3D(basis, terrain(distance, lateral) - Vector3.UP * 0.23)
+				if OAKS.has_landmark_near(distance, lateral):
+					continue
 				if band < 2:
 					variants[species].append(xform)
 				else:
 					background[species].append(xform)
-		for cell in range(48):
-			var distance := start + (cell + rng.randf()) * CHUNK / 48.0
-			var lateral := side * (ROAD_EDGE + rng.randf_range(1.35, 7.0))
+		for cell in range(38):
+			var distance := start + (cell + rng.randf()) * CHUNK / 38.0
+			var edge := ROAD_EDGE
+			var lateral := side * (edge + rng.randf_range(1.45, 10.9))
 			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.56, 1.32))
 			tufts.append(Transform3D(basis, terrain(distance, lateral)))
 			if cell % 4 == 0:
 				lateral += side * rng.randf_range(1.0, 4.0)
 				var size := rng.randf_range(0.08, 0.24)
 				var young := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(size * 1.48, size, size * 1.48))
-				saplings.append(Transform3D(young, terrain(distance, lateral)))
+				if not OAKS.has_landmark_near(distance, lateral):
+					saplings.append(Transform3D(young, terrain(distance, lateral)))
 		for species in range(pines.size()):
 			var detailed := forest_batch(parent, pines[species], variants[species], 0.0, 73.0)
 			if detailed != null:
@@ -341,51 +412,27 @@ func make_details(parent: Node3D, index: int) -> void:
 		var s: float = start + near
 		var basis := Basis(Vector3.UP, heading(s))
 		for side: float in SIDES:
-			var pos := terrain(s, side * 7.54)
+			var pos := terrain(s, side * (ROAD_EDGE + 0.97))
 			posts.append(Transform3D(basis, pos + Vector3.UP * 0.39))
 			plates.append(Transform3D(basis, pos + basis * Vector3(0.0, 0.66, 0.056)))
 	add_batch(parent, post_mesh, posts)
 	add_batch(parent, reflector_mesh, plates)
 	make_utility_span(parent, index)
-	if posmod(index, 6) in [0, 1, 3]:
-		make_guardrail(parent, start, -1.0 if posmod(index, 12) < 6 else 1.0)
+	var guard_side := RoadProfile.guardrail_side(index)
+	if guard_side != 0.0:
+		make_guardrail(parent, start, guard_side)
 	if index == 0:
-		make_sign(parent, 27.0, 8.65, 0, Vector2(2.2, 1.1), 1.41)
+		make_sign(parent, 34.0, 1.78, 0, Vector2(2.2, 1.1), 1.59)
 	elif index == floori((DriveModel.CHECKPOINT_METRES - 32.0) / CHUNK):
-		make_sign(parent, DriveModel.CHECKPOINT_METRES - 32.0, 8.9, 2, Vector2(2.8, 1.2), 1.75)
+		make_sign(parent, DriveModel.CHECKPOINT_METRES - 32.0, 2.0, 2, Vector2(2.8, 1.2), 1.83)
 	elif index > 0 and index % 3 == 1:
-		make_sign(parent, start + 24.0, 8.38, 1, Vector2(1.0, 1.0), 1.84)
-
-func make_puddles(parent: Node3D, index: int) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 49733 + index
-	var surface := begin_surface(wet_patch)
-	var start := float(index) * CHUNK
-	for i in range(8):
-		var s := start + 3.0 + i * 8.2 + rng.randf_range(-1.3, 1.3)
-		var x := rng.randf_range(-6.35, 6.35)
-		var radius_x := rng.randf_range(0.16, 0.42)
-		var radius_z := rng.randf_range(0.55, 2.18)
-		var center := point(s, x) + Vector3.UP * 0.023
-		var rim := PackedVector3Array()
-		var ring_uvs := PackedVector2Array()
-		for side in range(7):
-			var angle := TAU * side / 7.0
-			var irregular := rng.randf_range(0.65, 1.12)
-			ring_uvs.append(Vector2(0.5, 0.5) + Vector2(cos(angle), sin(angle)) * 0.5)
-			rim.append(point(s + sin(angle) * radius_z * irregular,
-				x + cos(angle) * radius_x * irregular) + Vector3.UP * 0.023)
-		for side in range(7):
-			vertex(surface, center, Vector2(0.5, 0.5), Color.WHITE, Vector3.UP)
-			vertex(surface, rim[side], ring_uvs[side], Color.WHITE, Vector3.UP)
-			vertex(surface, rim[(side + 1) % 7], ring_uvs[(side + 1) % 7], Color.WHITE, Vector3.UP)
-	add_mesh(parent, surface.commit())
+		make_sign(parent, start + 24.0, 1.63, 1, Vector2(1.0, 1.0), 1.85)
 
 func make_utility_span(parent: Node3D, index: int) -> void:
 	var s := float(index) * CHUNK + 32.0
 	var next_s := s + CHUNK
-	var here := terrain(s, 8.53)
-	var there := terrain(next_s, 8.53)
+	var here := terrain(s, ROAD_EDGE + 2.55)
+	var there := terrain(next_s, ROAD_EDGE + 2.55)
 	var pole := add_mesh(parent, pole_mesh)
 	pole.position = here + Vector3.UP * 5.06
 	var crossarm := add_mesh(parent, crossarm_mesh)
@@ -431,24 +478,30 @@ func make_rail_profile() -> ArrayMesh:
 func make_guardrail(parent: Node3D, start: float, side: float) -> void:
 	var rails: Array[Transform3D] = []
 	var posts: Array[Transform3D] = []
+	var contact := PackedVector3Array()
+	var profile := rail_mesh.get_faces()
 	for segment in range(17):
 		var s := start + float(segment) * 4.0
-		var a := terrain(s, side * 7.68)
-		var b := terrain(s + 4.0, side * 7.68)
+		var a := terrain(s, side * (ROAD_EDGE + RoadProfile.RAIL_OFFSET))
+		var b := terrain(s + 4.0, side * (ROAD_EDGE + RoadProfile.RAIL_OFFSET))
 		var yaw := heading(s + 2.0)
 		var rail_basis := Basis.looking_at((b - a).normalized(), Vector3.UP)
 		if side > 0.0:
 			rail_basis = rail_basis.rotated(rail_basis.y, PI)
 		rail_basis.z *= a.distance_to(b) + 0.056
-		rails.append(Transform3D(rail_basis, (a + b) * 0.5 + Vector3.UP * 0.68))
+		var beam := Transform3D(rail_basis, (a + b) * 0.5 + Vector3.UP * 0.68)
+		rails.append(beam)
+		for face_vertex in profile:
+			contact.append(beam * face_vertex)
 		posts.append(Transform3D(Basis(Vector3.UP, yaw), a + Vector3.UP * 0.39))
 	add_batch(parent, rail_mesh, rails)
 	add_batch(parent, guard_mesh, posts)
+	add_collision(parent, "GuardrailCollision", contact, true)
 
-func make_sign(parent: Node3D, distance: float, lateral: float, kind: int, size: Vector2, height: float) -> void:
+func make_sign(parent: Node3D, distance: float, setback: float, kind: int, size: Vector2, height: float) -> void:
 	var post := Node3D.new()
 	parent.add_child(post)
-	post.position = terrain(distance, lateral)
+	post.position = terrain(distance, ROAD_EDGE + setback)
 	post.rotation.y = heading(distance)
 	var sign_post := add_mesh(post, box_mesh(Vector3(0.072, height + 0.21, 0.067), galvanized))
 	sign_post.position.y = (height + 0.21) / 2.0

@@ -18,8 +18,8 @@ const RAIN_AUDIO := preload("res://assets/3d/rain_cab.wav")
 const STATIONS := [preload("res://assets/3d/radio_1.wav"), preload("res://assets/3d/radio_2.wav")]
 const EYE := Vector3(-0.51, 2.02, 0.55)
 const NEUTRAL_PITCH := -0.09
-const LANE_ORIGIN := 2.12
-const LANE_METRES := 1.65
+const LANE_ORIGIN := Route.RoadProfile.LANE_ORIGIN
+const LANE_METRES := Route.RoadProfile.LANE_METRES
 const WIPE_SECONDS := 0.8
 const CLICK_KEYS := {KEY_I: "ignition", KEY_R: "radio", KEY_F: "lights", KEY_E: "wipe"}
 const HOLD_KEYS := {
@@ -112,15 +112,14 @@ func add_environment() -> void:
 	world_lighting.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	world_lighting.fog_enabled = true
 	world_lighting.fog_mode = Environment.FOG_MODE_DEPTH
-	world_lighting.fog_depth_curve = 1.38
-	world_lighting.fog_sky_affect = 0.0
+	world_lighting.fog_depth_curve = 1.63
+	world_lighting.fog_sky_affect = 0.14
 	var world := WorldEnvironment.new()
 	world.environment = world_lighting
 	add_child(world)
 	sky_light.light_cull_mask = 1
 	sky_light.rotation_degrees = Vector3(-24.0, -34.0, 0)
 	add_child(sky_light)
-	update_time_of_day(0.0)
 
 func update_time_of_day(distance: float) -> void:
 	var night_amount := smoothstep(0.03, 0.76, distance / Drive.CHECKPOINT_METRES)
@@ -128,14 +127,18 @@ func update_time_of_day(distance: float) -> void:
 		return
 	last_night_amount = night_amount
 	sky_material.set_shader_parameter("night_amount", night_amount)
-	world_lighting.ambient_light_color = Color("#878094").lerp(Color("#536680"), night_amount)
-	world_lighting.ambient_light_energy = lerpf(0.52, 0.23, night_amount)
-	world_lighting.fog_light_color = Color("#40343e").lerp(Color("#101925"), night_amount)
-	world_lighting.fog_density = lerpf(0.8, 0.98, night_amount)
-	world_lighting.fog_depth_begin = lerpf(43.0, 25.0, night_amount)
-	world_lighting.fog_depth_end = lerpf(185.0, 127.0, night_amount)
-	sky_light.light_color = Color("#d6adb3").lerp(Color("#7697c4"), night_amount)
-	sky_light.light_energy = lerpf(0.28, 0.12, night_amount)
+	route.mist.set_night_amount(night_amount)
+	var water_horizon := Color("#637081").lerp(Color("#26364d"), night_amount)
+	var water_zenith := Color("#3b435c").lerp(Color("#101827"), night_amount)
+	route.set_wet_sky(water_horizon, water_zenith)
+	world_lighting.ambient_light_color = Color("#89929f").lerp(Color("#566a85"), night_amount)
+	world_lighting.ambient_light_energy = lerpf(0.46, 0.20, night_amount)
+	world_lighting.fog_light_color = Color("#343e4b").lerp(Color("#132031"), night_amount)
+	world_lighting.fog_density = lerpf(0.92, 1.0, night_amount)
+	world_lighting.fog_depth_begin = lerpf(26.0, 18.0, night_amount)
+	world_lighting.fog_depth_end = lerpf(160.0, 110.0, night_amount)
+	sky_light.light_color = Color("#c3b7bb").lerp(Color("#7893b4"), night_amount)
+	sky_light.light_energy = lerpf(0.24, 0.09, night_amount)
 
 func add_lights() -> void:
 	for side in [-1.0, 1.0]:
@@ -159,9 +162,9 @@ func add_rain() -> void:
 	drops.transform_format = MultiMesh.TRANSFORM_3D
 	drops.use_custom_data = true
 	var streak := QuadMesh.new()
-	streak.size = Vector2(0.012, 0.27)
+	streak.size = Vector2(0.010, 0.28)
 	drops.mesh = streak
-	drops.instance_count = 196
+	drops.instance_count = 320
 	drops.custom_aabb = AABB(Vector3(-14.0, 0.0, -30.0), Vector3(28.0, 7.0, 31.0))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6623
@@ -405,6 +408,7 @@ func update_pose() -> void:
 	truck.rotation.y = float(route.heading(drive.distance)) + drive.yaw_offset
 	route.stream_at(drive.distance)
 	rain_shader.set_shader_parameter("travel_rate", drive.speed / 3.6)
+	rain_shader.set_shader_parameter("road_distance", drive.distance)
 
 func update_cab() -> void:
 	for lamp in headlights:

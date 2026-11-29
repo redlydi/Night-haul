@@ -38,6 +38,30 @@ func _initialize() -> void:
 		drive.step(1.0 / 60.0, -1.0, false, false, false)
 	check(drive.lane <= -2.5, "Steering reaches the centre of the oncoming lane")
 	drive.reset()
+	for frame in range(180):
+		drive.step(1.0 / 60.0, 1.0, false, false, false)
+	check(drive.lane > 4.5 and drive.speed >= 65.0, "The paved shoulder supports steering at cruise speed")
+	drive.reset()
+	drive.lane = -8.5
+	for frame in range(120):
+		drive.step(1.0 / 60.0, -1.0, false, false, false)
+	check(drive.lane > -9.5 and drive.lane < -8.5 and drive.speed < 59.0, "The left guardrail deflects the truck and scrubs speed")
+	drive.reset()
+	drive.lane = 6.8
+	for frame in range(120):
+		drive.step(1.0 / 60.0, 1.0, false, false, false)
+	check(drive.lane > 6.8 and drive.lane < 7.3 and drive.speed < 59.0, "The unguarded gravel verge limits travel and reduces grip")
+	var profile := preload("res://game/route_profile.gd")
+	for boundary in [Vector2(profile.CHUNK * 2.0 - 1.5, -1.0),
+			Vector2(profile.CHUNK * 6.0 - 2.5, 1.0)]:
+		drive.reset()
+		drive.distance = boundary.x
+		drive.lane = (boundary.y * 14.0 - profile.LANE_ORIGIN) / profile.LANE_METRES
+		drive.move_across_road(0.0, 1.0 / 60.0)
+		var lateral: float = profile.LANE_ORIGIN + drive.lane * profile.LANE_METRES
+		check(absf(lateral) < 13.4 and drive.speed < 64.5,
+			"The guardrail affects a parallel cab across the chunk boundary")
+	drive.reset()
 	for frame in range(60 * 240):
 		drive.step(1.0 / 60.0, 0.0, false, true, true)
 	check(drive.encounters == 5 and drive.finished, "A complete haul ends after five encounters")

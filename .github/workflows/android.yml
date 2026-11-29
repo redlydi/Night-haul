@@ -54,7 +54,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: Night-Haul-Android
-          run-id: 46147596922
+          run-id: 46172173544
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous-apk
       - name: Run checks and build signed APK
@@ -78,16 +78,16 @@ jobs:
           path: build/android/Night-Haul.apk
           if-no-files-found: error
 
-      - name: Capture dusk and night from the production cab
+      - name: Capture the opening forest and the later route
         run: |
-          timeout 75 xvfb-run -a godot --resolution 960x540 --audio-driver Dummy --script tests/visual_capture.gd > build/visual-preview.log 2>&1 || { cat build/visual-preview.log; exit 1; }
+          timeout 100 xvfb-run -a godot --resolution 960x540 --audio-driver Dummy --script tests/visual_capture.gd > build/visual-preview.log 2>&1 || { cat build/visual-preview.log; exit 1; }
           cat build/visual-preview.log
           if grep -Eq 'SCRIPT ERROR|(^|[[:space:]])ERROR:' build/visual-preview.log; then
             exit 1
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: Night-Haul-dusk-and-night
+          name: Night-Haul-road-and-forest
           path: build/visual-preview/
           if-no-files-found: error
 

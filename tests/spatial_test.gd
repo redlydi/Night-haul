@@ -18,11 +18,9 @@ func run() -> void:
 	if not game.camera is Camera3D or game.camera.get_viewport() != root:
 		fail("Missing live 3D cabin camera")
 		return
-	var edge: float = game.route.ROAD_EDGE
-	var pavement_width: float = game.route.point(45.0, -edge).distance_to(game.route.point(45.0, edge))
-	if pavement_width < 13.0 or pavement_width > 14.5:
-		fail("The pavement must remain within the requested width")
+	if not await check_road(game.route):
 		return
+	game.route.stream_at(0.0)
 	tap(0, game.hud.origin() + Vector2(480, 382))
 	var origin: Vector3 = game.truck.position
 	for frame in range(15):
@@ -66,6 +64,9 @@ func run() -> void:
 		return
 	var day_fog: Color = game.world_lighting.fog_light_color
 	var day_energy: float = game.world_lighting.ambient_light_energy
+	if day_fog.b <= day_fog.r:
+		fail("Dusk distance fog must be cooler than the residual horizon light")
+		return
 	var night_distance: float = game.drive.CHECKPOINT_METRES * 0.8
 	game.update_time_of_day(night_distance * 0.45)
 	var middle_energy: float = game.world_lighting.ambient_light_energy
@@ -87,6 +88,41 @@ func run() -> void:
 	await process_frame
 	print("Night Haul spatial checks: ignition, lights, radio, wipers, look, world movement, pavement width, lighting transition and pause passed")
 	quit(0)
+
+func check_road(route: Node3D) -> bool:
+	for index in [0, 5, 6, 18, 46, 64]:
+		var distance: float = (float(index) + 0.5) * route.CHUNK
+		route.stream_at(distance)
+		await physics_frame
+		await physics_frame
+		var chunk: Node3D = route.chunks[index]
+		var pavement := chunk.get_node("Pavement") as MeshInstance3D
+		var surface := pavement.mesh.surface_get_arrays(0)
+		var vertices: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = surface[Mesh.ARRAY_TEX_UV]
+		var left_edges := {}
+		var right_edges := {}
+		for i in range(uv.size()):
+			if is_equal_approx(uv[i].x, -14.0):
+				left_edges[uv[i].y] = vertices[i]
+			elif is_equal_approx(uv[i].x, 14.0):
+				right_edges[uv[i].y] = vertices[i]
+		if left_edges.size() < 16 or left_edges.size() != right_edges.size():
+			fail("Both 14 m pavement edges must exist throughout chunk %d" % index)
+			return false
+		for row: float in left_edges:
+			var right: Vector3 = right_edges[row]
+			if absf(right.distance_to(left_edges[row]) - 28.0) > 0.003:
+				fail("The baked width must be 28 m at distance %.1f" % row)
+				return false
+		for lateral in [-13.5, 0.0, 13.5]:
+			var ground: Vector3 = route.point(distance, lateral)
+			var ray := PhysicsRayQueryParameters3D.create(ground + Vector3.UP, ground + Vector3.DOWN)
+			var hit := route.get_world_3d().direct_space_state.intersect_ray(ray)
+			if hit.is_empty() or hit.collider.name != "RoadGround":
+				fail("Ground collision is missing under the pavement in chunk %d" % index)
+				return false
+	return true
 
 func tap(index: int, point: Vector2) -> void:
 	touch(index, point, true)
