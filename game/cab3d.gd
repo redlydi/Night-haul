@@ -11,6 +11,7 @@ const SWITCHES := {
 	"radio": Vector3(0.378, 1.615, -0.585),
 	"lights": Vector3(0.311, 1.464, -0.528),
 	"wipe": Vector3(0.512, 1.464, -0.528),
+	"dome": Vector3(0.101, 2.552, -0.885),
 }
 
 var wheel: Node3D
@@ -19,13 +20,21 @@ var right_wiper: Node3D
 var speed_needle: Node3D
 var rpm_needle: Node3D
 var fuel_needle: Node3D
+var temperature_needle: Node3D
+var light_rocker: Node3D
+var wiper_rocker: Node3D
+var dome_rocker: Node3D
 var radio_display: Label3D
 var glass_material: ShaderMaterial
 var dash_light: OmniLight3D
+var dome_light: OmniLight3D
+var dome_diffuser: StandardMaterial3D
 var gauge_faces: Array[StandardMaterial3D] = []
 var gauges_powered := true
 var lamps: Dictionary = {}
-var wetness := 0.85
+var wipe_elapsed := 20.0
+var last_wipe_phase := 0.0
+var prior_wipe := Vector2(1.0, 20.0)
 
 func _ready() -> void:
 	var model := CAB.instantiate()
@@ -36,22 +45,29 @@ func _ready() -> void:
 	speed_needle = model.find_child("SpeedNeedle", true, false) as Node3D
 	rpm_needle = model.find_child("RpmNeedle", true, false) as Node3D
 	fuel_needle = model.find_child("FuelNeedle", true, false) as Node3D
+	temperature_needle = model.find_child("TemperatureNeedle", true, false) as Node3D
+	light_rocker = model.find_child("LightsRocker", true, false) as Node3D
+	wiper_rocker = model.find_child("WipeRocker", true, false) as Node3D
+	dome_rocker = model.find_child("DomeRocker", true, false) as Node3D
 	shade_interior(model)
 	make_windshield()
 	radio_display = Label3D.new()
-	radio_display.name = "CB display"
+	radio_display.name = "Radio display"
 	radio_display.position = Vector3(0.378, 1.614, -0.586)
-	radio_display.font_size = 34
-	radio_display.pixel_size = 0.00078
+	radio_display.font_size = 33
+	radio_display.pixel_size = 0.00068
 	radio_display.outline_size = 0
 	radio_display.double_sided = false
-	radio_display.modulate = Color("#81af99")
+	radio_display.modulate = Color("#98d2b1")
+	radio_display.layers = INTERIOR_LAYER
 	add_child(radio_display)
-	cabin_light(Vector3(0.1, 2.42, 0.42), Color("#d1a48b"), 0.066, 2.62)
-	dash_light = cabin_light(Vector3(-0.20, 1.90, -0.17), Color("#f3aa64"), 0.25, 1.26)
+	cabin_light(Vector3(-0.320, 2.29, 0.42), Color("#bac9db"), 0.20, 2.58)
+	dash_light = cabin_light(Vector3(-0.35, 1.99, -0.324), Color("#f5bb7c"), 0.25, 1.30)
+	dome_light = cabin_light(Vector3(-0.016, 2.49, -0.82), Color("#ffd89f"), 1.5, 2.75)
+	set_dome_light(false)
 	for key in ["ignition", "lights", "wipe"]:
 		var at: Vector3 = SWITCHES[key]
-		lamps[key] = switch_lamp(Vector3(at.x + 0.027, at.y - 0.008, -0.564))
+		lamps[key] = switch_lamp(Vector3(at.x + 0.042, at.y - 0.008, -0.564))
 	update_cab(0, 0, 0, false, 0, false, 100)
 
 func shade_interior(model: Node3D) -> void:
@@ -66,50 +82,70 @@ func shade_interior(model: Node3D) -> void:
 				var tuned := source.duplicate() as StandardMaterial3D
 				tuned.disable_ambient_light = true
 				var powered_dial := source.resource_name.begins_with("Nighttime")
-				tuned.emission_energy_multiplier *= 0.58 if powered_dial else 0.19
+				tuned.emission_energy_multiplier *= 0.85 if powered_dial else 0.32
 				if powered_dial:
 					gauge_faces.append(tuned)
+				if mesh.name == "DomeLens":
+					dome_diffuser = tuned
 				interior_materials[source] = tuned
 			mesh.set_surface_override_material(surface, interior_materials[source])
 
 func interaction_points() -> Dictionary:
 	return SWITCHES
 
-func update_cab(speed: float, steering: float, wiper_phase: float, ignition: bool, radio: int, lamps_on: bool, integrity: float) -> void:
+func set_dome_light(enabled: bool) -> void:
+	dome_light.visible = enabled
+	dome_rocker.rotation.x = 0.18 if enabled else -0.18
+	dome_diffuser.emission_energy_multiplier = 1.35 if enabled else 0.07
+
+func set_radio_display(line: String) -> void:
+	if radio_display.text != line:
+		radio_display.text = line
+
+func update_cab(speed: float, steering: float, wiper_phase: float, ignition: bool, radio: int,
+		lamps_on: bool, integrity: float, fuel_ratio: float = 0.72,
+		engine_temperature_ratio: float = 0.0, delta: float = 0.0) -> void:
 	wheel.basis = Basis(Vector3.RIGHT, -0.25) * Basis(Vector3.BACK, -steering * 1.75)
 	var sweep := sin(clampf(wiper_phase, 0.0, 1.0) * PI)
 	left_wiper.basis = Basis(Vector3.RIGHT, GLASS_TILT) * Basis(Vector3.BACK, -0.05 - sweep * 1.60)
 	right_wiper.basis = Basis(Vector3.RIGHT, GLASS_TILT) * Basis(Vector3.BACK, -0.03 - sweep * 1.41)
 	speed_needle.rotation.z = dial_angle(speed / 120.0)
-	var rpm_ratio := (0.145 + fposmod(speed, 29.0) / 69.0) if ignition else 0.0
+	var rpm_ratio := 0.0
+	if ignition:
+		var gear_speed := 24.0
+		var gear_ratio := clampf(speed / gear_speed, 0.0, 1.0) if speed < gear_speed else fposmod(speed, gear_speed) / gear_speed
+		rpm_ratio = lerpf(0.155 if speed < gear_speed else 0.34, 0.63, gear_ratio)
 	rpm_needle.rotation.z = dial_angle(rpm_ratio)
-	fuel_needle.rotation.z = dial_angle(0.72 if ignition else 0.0)
+	fuel_needle.rotation.z = dial_angle(fuel_ratio if ignition else 0.0)
+	temperature_needle.rotation.z = dial_angle(engine_temperature_ratio if ignition else 0.0)
 	if gauges_powered != ignition:
 		gauges_powered = ignition
 		for face in gauge_faces:
-			face.emission_energy_multiplier = 0.58 if ignition else 0.035
-	dash_light.light_energy = 0.11 if ignition else 0.025
-	dash_light.light_color = Color("#f3aa64") if radio != 2 else Color("#db8d69")
-	var channel := "CB  /  STBY"
-	match radio:
-		1: channel = "19   DISPATCH"
-		2: channel = "06   STATIC"
-		3: channel = "02   WEATHER"
-	if not ignition:
-		channel = ""
-	if channel != radio_display.text:
-		radio_display.text = channel
+			face.emission_energy_multiplier = 0.85 if ignition else 0.015
+	dash_light.light_energy = 0.31 if ignition else 0.11
+	radio_display.visible = radio > 0
+	light_rocker.rotation.x = 0.22 if lamps_on else -0.22
+	wiper_rocker.rotation.x = 0.22 if wiper_phase > 0.0 else -0.22
 	lamps["ignition"].visible = ignition
 	lamps["lights"].visible = lamps_on
 	lamps["wipe"].visible = wiper_phase > 0.0
-	if wiper_phase > 0.0:
-		wetness = move_toward(wetness, 0.24, 0.085)
-	else:
-		wetness = move_toward(wetness, 0.96, 0.004)
-	glass_material.set_shader_parameter("wetness", wetness)
+	update_glass_wake(wiper_phase, delta)
 	glass_material.set_shader_parameter("speed", speed / 120.0)
 	glass_material.set_shader_parameter("damage", (100.0 - integrity) / 100.0)
 	glass_material.set_shader_parameter("headlamps", 1.0 if lamps_on else 0.0)
+
+func update_glass_wake(wiper_phase: float, delta: float) -> void:
+	if wiper_phase > 0.0 and (last_wipe_phase == 0.0 or wiper_phase < last_wipe_phase):
+		prior_wipe = Vector2(last_wipe_phase if last_wipe_phase > 0.0 else 1.0, wipe_elapsed)
+	prior_wipe.y = minf(prior_wipe.y + delta, 20.0)
+	if wiper_phase > 0.0:
+		wipe_elapsed = wiper_phase * 0.8
+	else:
+		wipe_elapsed = minf(wipe_elapsed + delta, 20.0)
+	glass_material.set_shader_parameter("wiper_phase", wiper_phase)
+	glass_material.set_shader_parameter("wipe_elapsed", wipe_elapsed)
+	glass_material.set_shader_parameter("prior_wipe", prior_wipe)
+	last_wipe_phase = wiper_phase
 
 func dial_angle(ratio: float) -> float:
 	return deg_to_rad(225.0 - 270.0 * clampf(ratio, 0.0, 1.0))
@@ -136,6 +172,7 @@ func switch_lamp(at: Vector3) -> MeshInstance3D:
 	light.mesh = badge
 	light.material_override = material
 	light.position = at
+	light.layers = INTERIOR_LAYER
 	light.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(light)
 	return light
@@ -157,5 +194,6 @@ func make_windshield() -> void:
 	glass_material = ShaderMaterial.new()
 	glass_material.shader = GLASS
 	windshield.material_override = glass_material
+	windshield.layers = INTERIOR_LAYER
 	windshield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(windshield)

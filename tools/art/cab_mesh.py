@@ -11,7 +11,7 @@ def bc(p):
     return Vector((p[0], -p[2], p[1]))
 
 
-def material(name, color, rough=0.8, metal=0.0, tex=None, emission=0.0, unlit=False):
+def material(name, color, rough=0.8, metal=0.0, tex=None, emission=0.0, pbr=False):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nodes = m.node_tree.nodes
@@ -29,49 +29,67 @@ def material(name, color, rough=0.8, metal=0.0, tex=None, emission=0.0, unlit=Fa
         m.node_tree.links.new(t.outputs["Color"], p.inputs["Base Color"])
         if emission:
             m.node_tree.links.new(t.outputs["Color"], p.inputs["Emission Color"])
-        if unlit:
-            shader = nodes.new("ShaderNodeEmission")
-            m.node_tree.links.new(t.outputs["Color"], shader.inputs["Color"])
-            m.node_tree.links.new(
-                shader.outputs[0], nodes.get("Material Output").inputs[0]
-            )
+        if pbr:
+            normal = nodes.new("ShaderNodeTexImage")
+            normal.image = bpy.data.images.load(os.path.join(home, tex + "_normal.png"))
+            normal.image.colorspace_settings.name = "Non-Color"
+            tangent = nodes.new("ShaderNodeNormalMap")
+            m.node_tree.links.new(normal.outputs["Color"], tangent.inputs["Color"])
+            m.node_tree.links.new(tangent.outputs["Normal"], p.inputs["Normal"])
+            roughness = nodes.new("ShaderNodeTexImage")
+            roughness.image = bpy.data.images.load(os.path.join(home, tex + "_rough.png"))
+            roughness.image.colorspace_settings.name = "Non-Color"
+            channels = nodes.new("ShaderNodeSeparateColor")
+            m.node_tree.links.new(roughness.outputs["Color"], channels.inputs[0])
+            m.node_tree.links.new(channels.outputs["Green"], p.inputs["Roughness"])
     return m
 
 
 dash = material(
-    "Molded dash leather", (0.1, 0.08, 0.06), 0.87, tex="dash", emission=0.16
+    "Grained warm-gray dash", (0.1, 0.08, 0.06), tex="dash", emission=0.30, pbr=True
 )
 roof = material(
-    "Worn cloth liner", (0.1, 0.08, 0.06), 0.99, tex="headliner", emission=0.095
+    "Woven cloth headliner", (0.1, 0.08, 0.06), tex="headliner", emission=0.25, pbr=True
 )
-vinyl = material("Door vinyl", (0.1, 0.08, 0.06), 0.79, tex="vinyl", emission=0.13)
+vinyl = material(
+    "Oxblood door vinyl", (0.1, 0.08, 0.06), tex="vinyl", emission=0.30, pbr=True
+)
 cloth = material(
-    "Oxide seat fabric", (0.1, 0.08, 0.06), 0.96, tex="cloth", emission=0.105
+    "Striped oxblood upholstery", (0.1, 0.08, 0.06), tex="cloth", emission=0.30, pbr=True
 )
-rubber = material("Matte rubber", (0.1, 0.08, 0.06), 0.98, tex="rubber", emission=0.17)
+rubber = material(
+    "Peat-black wheel and gaskets", (0.1, 0.08, 0.06), tex="rubber", emission=0.24, pbr=True
+)
 paint = material(
-    "Factory blue-gray steel",
-    (0.1, 0.08, 0.06),
-    0.73,
-    0.12,
-    tex="paint",
-    emission=0.095,
+    "Factory blue-gray steel", (0.1, 0.08, 0.06), metal=0.20, tex="paint", emission=0.25, pbr=True
 )
-wood = material("Laminated walnut", (0.1, 0.08, 0.06), 0.67, tex="wood", emission=0.13)
-black = material("Coal plastic", (0.018, 0.017, 0.015), 0.81, emission=0.13)
+insert = material(
+    "Charcoal console surround", (0.1, 0.08, 0.06), tex="insert", emission=0.30, pbr=True
+)
+black = material("Coal plastic", (0.027, 0.025, 0.020), 0.71, emission=0.30)
 gap = material("Deep instrument recess", (0.005, 0.006, 0.008), 0.97, emission=0.35)
-chrome = material("Brushed aged metal", (0.23, 0.20, 0.16), 0.46, 0.40, emission=0.13)
+chrome = material("Brushed aged metal", (0.26, 0.25, 0.20), 0.47, 0.40, emission=0.20)
 accent = material("Cream sewn stitching", (0.29, 0.17, 0.086), 0.95, emission=0.13)
 copper = material("Red oxide hardware", (0.24, 0.037, 0.018), 0.74, emission=0.27)
-needle = material("Needle lantern enamel", (0.85, 0.11, 0.032), 0.48, emission=0.5)
+needle = material("Nighttime needle enamel", (1.0, 0.185, 0.05), 0.48, emission=1.0)
 lens = material("Dull mirror glass", (0.045, 0.075, 0.10), 0.32, 0.12, emission=0.15)
+dome_lens = material("Courtesy lamp diffuser", (0.60, 0.46, 0.25), 0.44, emission=1.0)
 speed = material(
-    "Nighttime speed dial", (0.10, 0.08, 0.04), 0.9, tex="speed", unlit=True
+    "Nighttime speed dial", (0.10, 0.08, 0.04), 0.9, tex="speed", emission=1.0
 )
 rpm = material(
-    "Nighttime tachometer dial", (0.10, 0.08, 0.04), 0.9, tex="rpm", unlit=True
+    "Nighttime tachometer dial", (0.10, 0.08, 0.04), 0.9, tex="rpm", emission=1.0
 )
-fuel = material("Nighttime fuel dial", (0.10, 0.08, 0.04), 0.9, tex="fuel", unlit=True)
+fuel = material("Nighttime fuel dial", (0.10, 0.08, 0.04), 0.9, tex="fuel", emission=1.0)
+temperature = material(
+    "Nighttime coolant dial", (0.10, 0.08, 0.04), 0.9, tex="temperature", emission=1.0
+)
+heater = material(
+    "Heating control legends", (0.10, 0.08, 0.04), 0.9, tex="climate", emission=0.65
+)
+telltales = material(
+    "Nighttime panel legends", (0.10, 0.08, 0.04), 0.9, tex="telltales", emission=1.0
+)
 plate = material(
     "Dashboard switch labels",
     (0.10, 0.08, 0.04),
@@ -393,7 +411,7 @@ for s in (-1, 1):
         0.016,
     )
 
-# Static dash surfaces are sectioned rather than a painted screen.
+# Separate molded upper pad, lower shell, and removable metal instrument panel.
 loaf(
     "Dashboard upper padded molding",
     -1.155,
@@ -401,10 +419,10 @@ loaf(
     [
         (1.52, -1.58),
         (1.658, -1.60),
-        (1.713, -1.43),
-        (1.712, -0.972),
-        (1.670, -0.833),
-        (1.566, -0.795),
+        (1.723, -1.43),
+        (1.729, -1.100),
+        (1.698, -0.937),
+        (1.577, -0.786),
     ],
     dash,
     0.039,
@@ -421,19 +439,19 @@ loaf(
         (1.370, -0.714),
         (1.311, -0.852),
     ],
-    paint,
+    insert,
     0.041,
 )
 loaf(
     "Instrument cluster bump",
-    -0.925,
-    -0.102,
+    -0.996,
+    -0.065,
     [
         (1.531, -1.095),
         (1.721, -1.103),
-        (1.758, -0.987),
-        (1.749, -0.741),
-        (1.698, -0.648),
+        (1.839, -0.987),
+        (1.825, -0.724),
+        (1.771, -0.610),
         (1.450, -0.651),
         (1.401, -0.799),
     ],
@@ -442,26 +460,28 @@ loaf(
 )
 box(
     "Instrument binnacle frame",
-    (-0.532, 1.571, -0.647),
-    (0.748, 0.27, 0.050),
+    (-0.531, 1.615, -0.642),
+    (0.881, 0.32, 0.076),
     black,
     0.035,
 )
 box(
     "Instrument metal inset",
-    (-0.532, 1.571, -0.614),
-    (0.714, 0.225, 0.027),
-    wood,
-    0.015,
+    (-0.531, 1.606, -0.597),
+    (0.822, 0.274, 0.022),
+    insert,
+    0.013,
 )
-for x in (-0.871, -0.194):
-    for y in (1.478, 1.67):
-        cylinder("Cluster rivet", (x, y, -0.60), (x, y, -0.584), 0.007, chrome, n=7)
-wheels = []
+box("Binnacle light hood", (-0.537, 1.768, -0.603), (0.865, 0.045, 0.093), dash, 0.014)
+for x in (-0.920, -0.139):
+    for y in (1.486, 1.73):
+        cylinder("Cluster rivet", (x, y, -0.590), (x, y, -0.580), 0.007, chrome, n=7)
+slab("Warning light strip", -0.862, -0.337, 1.491, 1.527, -0.584, telltales)
 for name, x, y, r, m in [
-    ("Speed", -0.667, 1.572, 0.095, speed),
-    ("Rpm", -0.430, 1.572, 0.095, rpm),
-    ("Fuel", -0.267, 1.581, 0.056, fuel),
+    ("Speed", -0.745, 1.638, 0.101, speed),
+    ("Rpm", -0.491, 1.638, 0.101, rpm),
+    ("Fuel", -0.282, 1.627, 0.055, fuel),
+    ("Temperature", -0.282, 1.511, 0.049, temperature),
 ]:
     cylinder(name + " inset", (x, y, -0.611), (x, y, -0.587), r + 0.011, gap, n=28)
     rim(name + " metal bezel", (x, y, -0.589), r + 0.001, 0.0036, chrome, n=36)
@@ -469,40 +489,40 @@ for name, x, y, r, m in [
     pa = (x, y, -0.570)
     q = pivot(name + "Needle", pa)
     v = [
-        (x - 0.014, y - 0.002, -0.566),
-        (x + 0.042 if name == "Fuel" else x + 0.075, y, -0.566),
-        (x - 0.014, y + 0.004, -0.566),
+        (x - 0.15 * r, y - 0.033 * r, -0.566),
+        (x + 0.81 * r, y, -0.566),
+        (x - 0.15 * r, y + 0.043 * r, -0.566),
     ]
     mesh(name + " needle enamel", v, [(0, 1, 2)], needle, parent=q)
     cylinder(
         name + " needle cap",
         (x, y, -0.574),
         (x, y, -0.561),
-        0.009 if name == "Fuel" else 0.012,
+        0.11 * r,
         black,
         n=10,
         p=q,
     )
 
 # Steering bends from the machined column into the physical wheel and spokes.
-wheel_loc = (-0.53, 1.585, -0.268)
-column_a = (-0.53, 1.478, -0.695)
+wheel_loc = (-0.53, 1.380, -0.274)
+column_a = (-0.53, 1.322, -0.695)
 cylinder("Steering column core", column_a, wheel_loc, 0.057, black, n=12)
 cylinder(
     "Column trim boot",
-    (-0.53, 1.493, -0.653),
-    (-0.53, 1.57, -0.367),
+    (-0.53, 1.343, -0.653),
+    (-0.53, 1.384, -0.367),
     0.078,
     rubber,
     n=12,
 )
 cylinder(
-    "Signal stalk", (-0.567, 1.565, -0.440), (-0.758, 1.602, -0.357), 0.011, chrome, n=8
+    "Signal stalk", (-0.567, 1.367, -0.440), (-0.758, 1.428, -0.357), 0.011, chrome, n=8
 )
 segment(
     "Signal stalk cap",
-    (-0.736, 1.597, -0.369),
-    (-0.797, 1.607, -0.348),
+    (-0.736, 1.420, -0.369),
+    (-0.797, 1.442, -0.348),
     0.028,
     0.024,
     black,
@@ -510,16 +530,16 @@ segment(
 )
 cylinder(
     "Column shift stalk",
-    (-0.494, 1.555, -0.456),
-    (-0.324, 1.597, -0.372),
+    (-0.494, 1.363, -0.456),
+    (-0.324, 1.442, -0.372),
     0.012,
     chrome,
     n=8,
 )
 segment(
     "Column shift handle",
-    (-0.333, 1.592, -0.378),
-    (-0.275, 1.612, -0.356),
+    (-0.333, 1.434, -0.378),
+    (-0.275, 1.462, -0.356),
     0.033,
     0.028,
     black,
@@ -542,14 +562,14 @@ for angle in map(math.radians, [163, 197, 343, 17, 253, 286]):
         q,
         n=8,
     )
-for dx, dy in [(-0.222, 0.028), (0.223, 0.028), (0, -0.223)]:
+for dx, dy in [(-0.212, 0.075), (0.212, 0.075), (-0.095, -0.203), (0.095, -0.203)]:
     segment(
         "Forged wheel spoke",
         (x, y, z + 0.003),
         (x + dx, y + dy, z),
         0.061,
         0.036,
-        chrome,
+        insert,
         0.008,
         q,
     )
@@ -563,16 +583,16 @@ for dx, dy in [(-0.222, 0.028), (0.223, 0.028), (0, -0.223)]:
         0.004,
         q,
     )
-box("Fatigue molded horn pad", (x, y, z + 0.027), (0.189, 0.088, 0.047), dash, 0.024, q)
+box("Contoured horn pad", (x, y, z + 0.027), (0.208, 0.117, 0.047), dash, 0.024, q)
 slab(
     "Wheel horn badge", x - 0.060, x + 0.060, y - 0.021, y + 0.026, z + 0.054, badge, q
 )
 
 # Glovebox and factory radios, fasteners, passenger paperwork.
 box("Console cast frame", (0.365, 1.536, -0.715), (0.762, 0.267, 0.110), dash, 0.028)
-box("Console wood finish", (0.367, 1.536, -0.654), (0.704, 0.239, 0.030), wood, 0.013)
+box("Removable console panel", (0.367, 1.536, -0.654), (0.704, 0.239, 0.030), insert, 0.013)
 box("CB radio unit", (0.373, 1.606, -0.628), (0.625, 0.109, 0.051), black, 0.012)
-box("CB display surround", (0.378, 1.614, -0.598), (0.287, 0.058, 0.017), gap, 0.006)
+box("Radio display surround", (0.378, 1.614, -0.598), (0.316, 0.058, 0.017), gap, 0.006)
 for j in range(12):
     box(
         "Radio speaker slot",
@@ -605,7 +625,14 @@ box(
     "Switch mounting steel", (0.315, 1.473, -0.613), (0.641, 0.085, 0.050), black, 0.010
 )
 slab("Original switch graphics", 0.011, 0.619, 1.426, 1.516, -0.584, plate)
-for x0 in (0.101, 0.311, 0.512):
+for name, x0 in (("Ignition", 0.101), ("Lights", 0.311), ("Wipe", 0.512)):
+    if name != "Ignition":
+        box("Recessed rocker surround", (x0, 1.459, -0.58), (0.069, 0.042, 0.023), gap, 0.0035)
+        rocker = pivot(name + "Rocker", (x0, 1.459, -0.556))
+        box("Ribbed rocker", (x0, 1.459, -0.552), (0.052, 0.035, 0.024), black, 0.004, rocker)
+        for y0 in (1.449, 1.457, 1.465):
+            box("Rocker rib", (x0, y0, -0.539), (0.036, 0.0024, 0.004), insert, 0.0008, rocker)
+        continue
     cylinder(
         "Switch surround", (x0, 1.455, -0.589), (x0, 1.455, -0.571), 0.020, chrome, n=11
     )
@@ -651,15 +678,21 @@ pipe(
     rubber,
     n=5,
 )
-box("Glovebox metal panel", (0.924, 1.521, -0.748), (0.415, 0.19, 0.033), vinyl, 0.022)
+box("HVAC housing", (0.344, 1.339, -0.651), (0.467, 0.112, 0.125), insert, 0.011)
+slab("HVAC markings", 0.115, 0.572, 1.286, 1.392, -0.584, heater)
+for x0 in (0.191, 0.343, 0.496):
+    cylinder("Heater knob", (x0, 1.330, -0.583), (x0, 1.330, -0.553), 0.026, black, n=16)
+    box("Heater index", (x0 + 0.005, 1.346, -0.551), (0.003, 0.012, 0.002), accent, 0.0007)
+box("Glovebox recessed lip", (0.927, 1.530, -0.759), (0.410, 0.208, 0.052), black, 0.022)
+box("Glovebox metal panel", (0.927, 1.529, -0.733), (0.379, 0.174, 0.038), insert, 0.016)
 box(
     "Glovebox finger latch",
-    (0.931, 1.541, -0.729),
+    (0.931, 1.555, -0.705),
     (0.098, 0.033, 0.018),
     chrome,
     0.008,
 )
-slab("Fleet unit badge", 0.826, 1.014, 1.443, 1.487, -0.726, badge)
+slab("Fleet unit badge", 0.846, 1.007, 1.462, 1.503, -0.712, badge)
 box("Center cubby", (0.782, 1.273, -0.662), (0.391, 0.086, 0.068), black, 0.009)
 box("Cup holder mount", (0.646, 1.203, -0.417), (0.33, 0.078, 0.34), dash, 0.028)
 cylinder(
@@ -669,6 +702,20 @@ cylinder(
     "Travel mug", (0.65, 1.245, -0.406), (0.65, 1.408, -0.406), 0.047, copper, n=20
 )
 cylinder("Mug lid", (0.65, 1.402, -0.406), (0.65, 1.427, -0.406), 0.052, black, n=20)
+box("Floor shifter base", (0.213, 1.234, 0.011), (0.217, 0.132, 0.214), black, 0.035)
+for i in range(4):
+    size = 0.169 - i * 0.024
+    box("Gear boot bellows", (0.213, 1.270 + i * 0.017, 0.011), (size, 0.022, size), rubber, 0.008)
+pipe(
+    "Bent shift lever",
+    [(0.213, 1.325, 0.011), (0.221, 1.46, -0.01), (0.250, 1.541, -0.044)],
+    0.011, chrome, n=10,
+)
+box("Range-select shifter", (0.250, 1.558, -0.044), (0.073, 0.072, 0.068), black, 0.017)
+box("Range selector thumb latch", (0.213, 1.549, -0.045), (0.006, 0.027, 0.033), copper, 0.003)
+for pedal, x0, length in [("Clutch", -0.78, 0.108), ("Brake", -0.61, 0.097), ("Throttle", -0.458, 0.139)]:
+    segment(pedal + " pedal arm", (x0, 1.34, -1.071), (x0, 1.162, -1.007), 0.021, 0.028, chrome, 0.005)
+    box(pedal + " tread", (x0, 1.143, -0.992), (0.065, length, 0.026), rubber, 0.007)
 for c in [(-1.063, 1.602, -0.755), (0.999, 1.632, -0.820)]:
     box("Louvered face plate", c, (0.15, 0.071, 0.025), black, 0.007)
     for i in range(5):
@@ -725,7 +772,26 @@ for s in (-1, 1):
         black,
         0.012,
     )
-    box("Door arm rest", (sx(1.022), 1.468, -0.021), (0.142, 0.091, 0.87), dash, 0.034)
+    loaf(
+        "Padded door insert",
+        min(sx(1.011), sx(1.051)),
+        max(sx(1.011), sx(1.051)),
+        [
+            (1.258, -0.960), (1.552, -1.137), (1.596, -0.970),
+            (1.588, 0.741), (1.49, 0.906), (1.286, 0.811),
+        ],
+        cloth,
+        0.021,
+    )
+    for z0 in (-0.799, -0.57, -0.341, -0.112, 0.117, 0.346, 0.575):
+        segment("Door insert stitched seam", (sx(1.009), 1.283, z0),
+                (sx(1.009), 1.578, z0 - 0.045), 0.003, 0.004, vinyl, 0.001)
+    box("Door arm rest", (sx(0.985), 1.454, -0.066), (0.148, 0.093, 0.88), dash, 0.028)
+    box("Window crank boss", (sx(1.0), 1.546, -0.684), (0.062, 0.065, 0.077), insert, 0.010)
+    segment("Manual window crank", (sx(0.963), 1.546, -0.684),
+            (sx(0.957), 1.484, -0.768), 0.022, 0.028, chrome, 0.005)
+    cylinder("Window crank grip", (sx(0.975), 1.480, -0.771),
+             (sx(0.930), 1.480, -0.771), 0.014, black, n=10)
     box(
         "Door latch bracket",
         (sx(1.040), 1.561, -0.418),
@@ -795,7 +861,7 @@ for s in (-1, 1):
         "Mirror recess", (sx(1.62), 2.155, -1.037), (0.246, 0.454, 0.019), rubber, 0.028
     )
     box(
-        "Mirror smoked glass",
+        "LeftMirrorGlass" if s < 0 else "RightMirrorGlass",
         (sx(1.62), 2.154, -1.024),
         (0.218, 0.419, 0.016),
         lens,
@@ -831,6 +897,17 @@ for x0 in (-0.552, 0.550):
         0.078,
     )
     box("Head rest pad", (x0, 2.121, 1.054), (0.336, 0.201, 0.184), vinyl, 0.052)
+    for side in (-1, 1):
+        pipe(
+            "Seat back bolster",
+            [
+                (x0 + side * 0.206, 1.319, 0.831),
+                (x0 + side * 0.220, 1.531, 0.790),
+                (x0 + side * 0.217, 1.835, 0.872),
+                (x0 + side * 0.17, 1.970, 0.965),
+            ],
+            0.055, vinyl, n=11,
+        )
     for stripe in range(-2, 3):
         s0 = x0 + stripe * 0.070
         segment(
@@ -877,8 +954,11 @@ mesh(
 box("Clipboard clip", (0.959, 1.492, -0.523), (0.125, 0.016, 0.040), chrome, 0.005)
 box("Driver sun visor", (-0.608, 2.633, -0.875), (0.807, 0.06, 0.273), roof, 0.031)
 box("Passenger sun visor", (0.603, 2.636, -0.867), (0.803, 0.065, 0.266), roof, 0.031)
-box("Cab dome fitting", (0.004, 2.65, -0.067), (0.374, 0.069, 0.237), dash, 0.028)
-box("Amber dome lens", (0.003, 2.606, -0.068), (0.120, 0.019, 0.111), chrome, 0.016)
+box("Cab dome fitting", (0.020, 2.606, -0.905), (0.259, 0.074, 0.168), dash, 0.025)
+box("DomeLens", (-0.016, 2.568, -0.895), (0.135, 0.016, 0.100), dome_lens, 0.010)
+box("Dome rocker surround", (0.101, 2.568, -0.886), (0.049, 0.018, 0.067), gap, 0.006)
+dome_switch = pivot("DomeRocker", (0.101, 2.554, -0.885))
+box("Dome rocker", (0.101, 2.554, -0.885), (0.034, 0.012, 0.044), insert, 0.004, dome_switch)
 for s in (-1, 1):
     pipe(
         "Overhead handle",
@@ -949,7 +1029,7 @@ for name, a, length in [
 
 groups = {}
 for o in list(bpy.context.scene.objects):
-    if o.type == "MESH":
+    if o.type == "MESH" and o.name not in ("LeftMirrorGlass", "RightMirrorGlass", "DomeLens"):
         groups.setdefault((o.parent, o.data.materials[0]), []).append(o)
 for (parent, m), objects in groups.items():
     if len(objects) < 2:

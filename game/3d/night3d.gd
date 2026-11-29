@@ -15,13 +15,26 @@ const SHRIEK := preload("res://assets/shriek.wav")
 const WIPER := preload("res://assets/wiper.wav")
 const RADIO_CLICK := preload("res://assets/radio.wav")
 const RAIN_AUDIO := preload("res://assets/3d/rain_cab.wav")
-const STATIONS := [preload("res://assets/3d/radio_1.wav"), preload("res://assets/3d/radio_2.wav")]
+const Radio := preload("res://game/3d/radio.gd")
+const Mirrors := preload("res://game/3d/cab_mirrors.gd")
+const MISSING_TRUCK := preload("res://assets/3d/story/missing-truck.ogg")
+const DO_NOT_LOOK := preload("res://assets/3d/story/do-not-look.ogg")
+const KEEP_DRIVING := preload("res://assets/3d/story/keep-driving.ogg")
+const Story := preload("res://game/3d/last_transmission.gd")
+const Figure := preload("res://game/3d/roadside_figure.gd")
+const VHS_MODES := ["OFF", "SUBTLE", "STRONG"]
+const SETTINGS_PATH := "user://settings.cfg"
 const EYE := Vector3(-0.51, 2.02, 0.55)
-const NEUTRAL_PITCH := -0.09
+const NEUTRAL_PITCH := -0.06
 const LANE_ORIGIN := Route.RoadProfile.LANE_ORIGIN
 const LANE_METRES := Route.RoadProfile.LANE_METRES
 const WIPE_SECONDS := 0.8
-const CLICK_KEYS := {KEY_I: "ignition", KEY_R: "radio", KEY_F: "lights", KEY_E: "wipe"}
+const CLICK_KEYS := {
+	KEY_I: "ignition", KEY_R: "radio", KEY_F: "lights", KEY_E: "wipe", KEY_L: "dome",
+	KEY_BRACKETLEFT: "radio_tune_prev", KEY_BRACKETRIGHT: "radio_tune_next",
+	KEY_COMMA: "radio_track_prev", KEY_PERIOD: "radio_track_next",
+	KEY_MINUS: "radio_volume_down", KEY_EQUAL: "radio_volume_up"
+}
 const HOLD_KEYS := {
 	"left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
 	"gas": [KEY_W, KEY_UP], "brake": [KEY_SPACE, KEY_S, KEY_DOWN]
@@ -42,7 +55,26 @@ var last_night_amount := -1.0
 var rain_shader := ShaderMaterial.new()
 var engine: AudioStreamPlayer
 var rainfall: AudioStreamPlayer
-var receiver: AudioStreamPlayer
+var radio := Radio.new()
+var mirrors := Mirrors.new()
+var vhs_mode := 1
+var vhs_tracking := 0.0
+var vhs_label_time := 0.0
+var station_display := ""
+var station_lock_time := 0.0
+var film := ColorRect.new()
+var film_material := ShaderMaterial.new()
+var dome_on := false
+var coolant := 0.0
+var chapter: RefCounted
+var roadside := Figure.new()
+var reflection := Figure.new()
+var chapter_audio: AudioStreamPlayer
+var chapter_voice: AudioStreamPlayer
+var broadcast := ""
+var broadcast_left := 0.0
+var interference_target := 0.0
+var chapter_started := false
 var effects: AudioStreamPlayer
 var shriek: AudioStreamPlayer3D
 var switches: Dictionary = {}
@@ -50,13 +82,13 @@ var switches: Dictionary = {}
 var screen := "title"
 var ignition := false
 var lamps := true
-var radio := 0
 var wiper := 0.0
 var controls_hint := 0.0
 var suspended := false
 var look_target := Vector2.ZERO
 var look_live := Vector2.ZERO
 var held_actions: Dictionary = {}
+var overlay_touches: Dictionary = {}
 var look_touches: Dictionary = {}
 var clock := 0.0
 var bump := 0.0
@@ -82,6 +114,9 @@ func _ready() -> void:
 	camera.near = 0.045
 	camera.far = 195.0
 	camera.current = true
+	camera.cull_mask &= ~(1 << 2)
+	truck.add_child(mirrors)
+	mirrors.install(cab, camera)
 	add_lights()
 	add_rain()
 	add_child(creature)
@@ -93,12 +128,23 @@ func _ready() -> void:
 	creature.add_child(shriek)
 	engine = audio(loop(ENGINE), -24.0)
 	rainfall = audio(loop(RAIN_AUDIO), -7.0)
-	receiver = audio(null, -14.0)
+	add_child(radio)
+	chapter_audio = audio(loop_story_static(), -22.0)
+	chapter_voice = audio(null, -10.0)
+	add_child(roadside)
+	roadside.hide()
+	reflection.name = "MirrorFigure"
+	truck.add_child(reflection)
+	reflection.position = Vector3(-1.35, -0.25, 5.6)
+	reflection.hide()
 	effects = audio(null, -7.0)
 	add_overlay()
 	update_pose()
 	update_cab()
 	print("Night Haul: main scene ready (", RenderingServer.get_current_rendering_method(), ")")
+
+func _exit_tree() -> void:
+	mirrors.release_views()
 
 func add_environment() -> void:
 	var atmosphere := Sky.new()
@@ -173,6 +219,7 @@ func add_rain() -> void:
 		drops.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf(), rng.randf()))
 	var batch := MultiMeshInstance3D.new()
 	batch.multimesh = drops
+	batch.layers = Cab.INTERIOR_LAYER
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rain_shader.shader = RAIN_SHADER
 	batch.material_override = rain_shader
@@ -181,15 +228,31 @@ func add_rain() -> void:
 func add_overlay() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	var film := ColorRect.new()
 	film.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(film)
 	film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var material := ShaderMaterial.new()
-	material.shader = FILM
-	film.material = material
+	film_material.shader = FILM
+	film.material = film_material
+	var settings := ConfigFile.new()
+	if settings.load(SETTINGS_PATH) == OK:
+		vhs_mode = clampi(int(settings.get_value("video", "vhs", 1)), 0, 2)
+	update_vhs()
 	hud.game = self
 	layer.add_child(hud)
+
+func cycle_vhs() -> void:
+	vhs_mode = (vhs_mode + 1) % VHS_MODES.size()
+	vhs_label_time = 2.0
+	update_vhs()
+	var settings := ConfigFile.new()
+	settings.load(SETTINGS_PATH)
+	settings.set_value("video", "vhs", vhs_mode)
+	settings.save(SETTINGS_PATH)
+	print("Night Haul: VHS ", VHS_MODES[vhs_mode])
+
+func update_vhs() -> void:
+	film.visible = vhs_mode != 0
+	film_material.set_shader_parameter("strength", [0.0, 0.42, 0.92][vhs_mode])
 
 func audio(stream: AudioStream, volume: float) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
@@ -197,6 +260,11 @@ func audio(stream: AudioStream, volume: float) -> AudioStreamPlayer:
 	player.volume_db = volume
 	add_child(player)
 	return player
+
+func loop_story_static() -> AudioStreamOggVorbis:
+	var stream := Radio.INTERFERENCE.duplicate() as AudioStreamOggVorbis
+	stream.loop = true
+	return stream
 
 func loop(source: AudioStreamWAV) -> AudioStreamWAV:
 	var stream := source.duplicate() as AudioStreamWAV
@@ -224,15 +292,26 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode in [KEY_ENTER, KEY_KP_ENTER] and (screen != "drive" or suspended):
 			start_run()
+		elif event.keycode == KEY_F2 and screen != "drive":
+			start_run(false)
 		elif event.keycode == KEY_ESCAPE and screen == "drive":
 			set_suspended(not suspended)
 		elif event.keycode == KEY_C:
 			look_target = Vector2.ZERO
+		elif event.keycode == KEY_V:
+			cycle_vhs()
 		elif CLICK_KEYS.has(event.keycode):
 			toggle_cab(CLICK_KEYS[event.keycode])
 
 func begin_touch(id: int, point: Vector2) -> void:
+	var control := hud.control_at(point)
+	if control != "":
+		overlay_touches[id] = control
+		return
 	if screen != "drive" or suspended:
+		if not suspended and hud.free_drive_rect().has_point(point):
+			start_run(false)
+			return
 		if Rect2(HUD.START.position + hud.origin(), HUD.START.size).has_point(point):
 			start_run()
 		return
@@ -248,6 +327,13 @@ func move_touch(id: int, delta: Vector2) -> void:
 		drag_look(delta)
 
 func end_touch(id: int, point: Vector2, activate: bool) -> void:
+	var initial: String = overlay_touches.get(id, "")
+	overlay_touches.erase(id)
+	if initial != "" and activate and hud.control_at(point) == initial:
+		if initial == "center":
+			look_target = Vector2.ZERO
+		else:
+			toggle_cab(initial)
 	if activate and look_touches.has(id) and look_touches[id] < 16.0:
 		if look_target.length() > 0.36 and hud.recenter_rect().has_point(point):
 			look_target = Vector2.ZERO
@@ -276,16 +362,32 @@ func held(action: String) -> bool:
 			return true
 	return false
 
-func start_run() -> void:
+func start_run(with_story: bool = true) -> void:
 	if suspended:
 		set_suspended(false)
 		return
 	drive.reset()
+	chapter = Story.new() if with_story else null
+	chapter_started = false
+	broadcast = ""
+	broadcast_left = 0.0
+	interference_target = 0.0
+	radio.story_interference = 0.0
+	roadside.hide()
+	reflection.hide()
 	drive.speed = 0.0
 	result = ""
 	bump = 0.0
 	ignition = false
-	radio = 0
+	if radio.powered:
+		radio.toggle_power()
+	if chapter != null:
+		radio.station_index = 0
+	hud.radio_open = false
+	dome_on = false
+	cab.set_dome_light(false)
+	coolant = 0.0
+	vhs_tracking = 0.0
 	lamps = true
 	wiper = 0
 	look_target = Vector2.ZERO
@@ -298,6 +400,9 @@ func start_run() -> void:
 	update_pose()
 
 func toggle_cab(action: String) -> void:
+	if action == "vhs":
+		cycle_vhs()
+		return
 	if screen != "drive" or suspended or action == "":
 		return
 	match action:
@@ -305,6 +410,11 @@ func toggle_cab(action: String) -> void:
 			ignition = not ignition
 			if ignition:
 				engine.play()
+				if chapter != null and not chapter_started:
+					chapter_started = true
+					if not radio.powered:
+						radio.toggle_power()
+						print("Night Haul: radio playing")
 				print("Night Haul: ignition on")
 			else:
 				engine.stop()
@@ -312,23 +422,43 @@ func toggle_cab(action: String) -> void:
 		"lights":
 			lamps = not lamps
 			play_effect(RADIO_CLICK)
-		"radio":
-			radio = (radio + 1) % 3
-			if radio == 0:
-				receiver.stop()
-			else:
-				receiver.stream = loop(STATIONS[radio - 1])
-				receiver.play()
+		"radio", "radio_power":
+			radio.toggle_power()
+			if action == "radio":
+				hud.radio_open = true
+			if radio.powered:
+				print("Night Haul: radio playing")
 			play_effect(RADIO_CLICK)
+		"radio_menu":
+			hud.radio_open = not hud.radio_open
+		"radio_tune_next":
+			radio.step_station(1)
+			if radio.powered:
+				print("Night Haul: radio tuned ", radio.frequency_text)
+		"radio_tune_prev":
+			radio.step_station(-1)
+		"radio_track_next":
+			radio.step_track(1)
+		"radio_track_prev":
+			radio.step_track(-1)
+		"radio_volume_up":
+			radio.adjust_volume(0.1)
+		"radio_volume_down":
+			radio.adjust_volume(-0.1)
+		"dome":
+			dome_on = not dome_on
+			cab.set_dome_light(dome_on)
 		"wipe":
 			wiper = WIPE_SECONDS
 			play_effect(WIPER)
 
 func set_suspended(pause: bool) -> void:
 	suspended = pause
+	radio.set_suspended(pause)
 	held_actions.clear()
+	overlay_touches.clear()
 	look_touches.clear()
-	for player in [engine, rainfall, receiver, effects, shriek]:
+	for player in [engine, rainfall, effects, shriek, chapter_audio, chapter_voice]:
 		if is_instance_valid(player):
 			player.stream_paused = pause
 
@@ -342,7 +472,9 @@ func _notification(what: int) -> void:
 		set_suspended(true)
 
 func shutdown_audio() -> void:
-	for player in [engine, rainfall, receiver, effects, shriek]:
+	if radio.powered:
+		radio.toggle_power()
+	for player in [engine, rainfall, effects, shriek, chapter_audio, chapter_voice]:
 		if is_instance_valid(player):
 			player.stop()
 
@@ -355,12 +487,18 @@ func _physics_process(dt: float) -> void:
 		return
 	var steering := float(held("right")) - float(held("left"))
 	wiper = maxf(0.0, wiper - dt)
+	coolant = move_toward(coolant, 0.68 + drive.speed * 0.001 if ignition else 0.0, dt * 0.029)
+	radio.update_reception(drive.distance / 1000.0, 0.64)
+	if chapter_started:
+		update_chapter(dt)
+		if drive.finished and not chapter.complete():
+			drive.speed = 0.0
 	bump = move_toward(bump, 0.0, dt * 1.9)
 	controls_hint = maxf(controls_hint - dt, 0.0)
-	if not ignition and drive.speed <= 0.01 and not drive.active and drive.grip <= 0 and drive.jump <= 0:
-		update_cab()
+	if not drive.finished and (chapter == null or not chapter.complete()) and not ignition and drive.speed <= 0.01 and not drive.active and drive.grip <= 0 and drive.jump <= 0:
+		update_cab(dt)
 		return
-	drive.step(dt, steering, held("brake") or not ignition, held("gas") and ignition, wiper > 0.0)
+	drive.step(dt, steering, held("brake") or not ignition, held("gas") and ignition, wiper > 0.0, chapter == null, 54.0 if chapter != null else Drive.CRUISE_SPEED)
 	if drive.distance > 2.0 and not departure_logged:
 		departure_logged = true
 		print("Night Haul: truck underway")
@@ -369,6 +507,8 @@ func _physics_process(dt: float) -> void:
 		engine.volume_db = lerpf(-25.0, -12.0, drive.speed / 110.0)
 	if drive.result != result:
 		result = drive.result
+		if result in ["latch", "claw"]:
+			vhs_tracking = 0.65
 		match result:
 			"latch":
 				shriek.play()
@@ -377,22 +517,73 @@ func _physics_process(dt: float) -> void:
 				play_effect(IMPACT)
 				bump = 0.65
 	update_pose()
-	update_cab()
-	if drive.finished or drive.failed:
+	update_cab(dt)
+	var run_complete := drive.finished if chapter == null else bool(chapter.complete())
+	if run_complete or drive.failed:
 		screen = "end"
 		shutdown_audio()
 		held_actions.clear()
+		overlay_touches.clear()
 		look_touches.clear()
+
+func update_chapter(dt: float) -> void:
+	broadcast_left = maxf(0.0, broadcast_left - dt)
+	radio.story_interference = move_toward(radio.story_interference, interference_target, dt * 0.35)
+	match chapter.update(dt, drive.distance):
+		"static":
+			interference_target = 0.38
+			chapter_audio.volume_db = -29.0
+			chapter_audio.play()
+		"dispatch":
+			interference_target = 1.0
+			chapter_audio.volume_db = -22.0
+			transmit("Диспетчер: на трассе 06 пропал грузовик. Номер %s. Это твой номер." % Story.TRUCK_ID,
+				12.0, MISSING_TRUCK)
+		"figure":
+			var at: float = chapter.figure_distance
+			roadside.position = route.terrain(at, route.ROAD_EDGE - 3.0)
+			roadside.rotation.y = route.heading(at) - PI * 0.38
+			roadside.show()
+			interference_target = 0.54
+			chapter_audio.volume_db = -31.0
+		"vanish":
+			roadside.hide()
+		"warning":
+			interference_target = 1.0
+			chapter_audio.volume_db = -23.0
+			transmit("Неизвестный голос: не смотри в зеркало.", 7.0, DO_NOT_LOOK)
+		"reflection":
+			reflection.show()
+			vhs_tracking = 0.78
+			chapter_audio.volume_db = -17.0
+		"silence":
+			reflection.hide()
+			chapter_audio.stop()
+		"restore":
+			interference_target = 0.0
+			transmit("Диспетчер: NH-19, если слышишь меня, продолжай ехать.", 6.0, KEEP_DRIVING)
+
+func transmit(line: String, seconds: float, voice: AudioStream) -> void:
+	chapter_voice.stream = voice
+	chapter_voice.play()
+	broadcast = line
+	broadcast_left = seconds
+	print("Night Haul transmission: ", line)
 
 func _process(dt: float) -> void:
 	if not is_node_ready():
 		return
 	if not suspended:
 		clock += dt
+	vhs_label_time = maxf(0.0, vhs_label_time - dt)
 	look_live = look_live.lerp(look_target, 1.0 - exp(-dt * 16.0))
 	var rumble := (drive.speed / 110.0) * 0.007 if ignition else 0.0
 	camera.position = EYE + Vector3(sin(clock * 19.0) * rumble, sin(clock * 26.0) * (rumble + bump * 0.034), 0.0)
 	camera.rotation = Vector3(NEUTRAL_PITCH + look_live.y, look_live.x, sin(clock * 31.0) * bump * 0.018)
+	mirrors.update_views(screen == "drive" and not suspended, dt)
+	if vhs_mode != 0:
+		vhs_tracking = move_toward(vhs_tracking, 0.0, dt * 0.77)
+		film_material.set_shader_parameter("tracking", vhs_tracking)
 	update_creature()
 	hud.queue_redraw()
 	if screen == "title" and not title_drawn:
@@ -404,18 +595,26 @@ func _process(dt: float) -> void:
 
 func update_pose() -> void:
 	truck.position = route.point(drive.distance, LANE_ORIGIN + drive.lane * LANE_METRES)
-	update_time_of_day(drive.distance)
+	update_time_of_day(Drive.CHECKPOINT_METRES if chapter != null else drive.distance)
 	truck.rotation.y = float(route.heading(drive.distance)) + drive.yaw_offset
 	route.stream_at(drive.distance)
 	rain_shader.set_shader_parameter("travel_rate", drive.speed / 3.6)
 	rain_shader.set_shader_parameter("road_distance", drive.distance)
 
-func update_cab() -> void:
+func update_cab(delta: float = 0.0) -> void:
 	for lamp in headlights:
 		lamp.visible = lamps
 	rain_shader.set_shader_parameter("lamp_amount", float(lamps))
 	var wipe_phase := 1.0 - wiper / WIPE_SECONDS if wiper > 0.0 else 0.0
-	cab.update_cab(drive.speed, drive.steering, wipe_phase, ignition, radio, lamps, drive.integrity)
+	cab.update_cab(drive.speed, drive.steering, wipe_phase, ignition, int(radio.powered), lamps,
+		drive.integrity, 0.67 - drive.distance * 0.000004, coolant, delta)
+	var station_label := "%s  %s" % [radio.frequency_text, radio.station_name] if radio.powered else ""
+	if station_display != station_label:
+		station_display = station_label
+		station_lock_time = 0.28 if radio.powered else 0.0
+	station_lock_time = maxf(0.0, station_lock_time - delta)
+	var display_text := radio.frequency_text + "  ..." if station_lock_time > 0.0 and delta > 0.0 else station_display
+	cab.set_radio_display(display_text)
 
 func update_creature() -> void:
 	creature.hide()

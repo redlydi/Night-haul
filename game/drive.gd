@@ -56,11 +56,11 @@ func spawn(index: int, x: float, z: float) -> void:
 	active = true
 	result = ""
 
-func step(dt: float, steer: float, brake: bool, throttle: bool, wipe: bool) -> void:
+func step(dt: float, steer: float, brake: bool, throttle: bool, wipe: bool, encounters_enabled: bool = true, cruise_target: float = CRUISE_SPEED) -> void:
 	if failed or finished:
 		return
 	result_time = maxf(result_time - dt, 0.0)
-	var target := 0.0 if brake else (110.0 if throttle else CRUISE_SPEED)
+	var target := 0.0 if brake else (110.0 if throttle else cruise_target)
 	speed = move_toward(speed, target, (53.0 if brake else 19.0) * dt)
 	steering = move_toward(steering, steer, dt * (4.6 if steer != 0.0 else 3.3))
 	var rolling := clampf(speed / 26.0, 0.0, 1.0)
@@ -69,7 +69,7 @@ func step(dt: float, steer: float, brake: bool, throttle: bool, wipe: bool) -> v
 	distance += speed / 3.6 * dt
 	move_across_road(lateral_speed * dt, dt)
 	elapsed = distance * 3.6 / CRUISE_SPEED
-	if encounters < CUES.size() and elapsed >= CUES[encounters]:
+	if encounters_enabled and encounters < CUES.size() and elapsed >= CUES[encounters]:
 		spawn(encounters, POSITIONS[encounters], DISTANCES[encounters])
 	if active:
 		approach(dt, brake)

@@ -53,11 +53,22 @@ check_screen() {
   adb exec-out screencap -p > "$out/title-$name.png"
   adb shell input tap "$((physical_width / 2))" 510
   wait_for_log 'Night Haul: drive drawn'
-  adb shell input tap "$((physical_width / 2 + 347))" 625
+  adb shell input tap 48 48
   wait_for_log 'Night Haul: ignition on'
   wait_for_log 'Night Haul: truck underway'
   adb exec-out screencap -p > "$out/drive-$name.png"
   adb exec-out screencap > "$raw"
+  adb shell input tap "$((physical_width - 119))" 48
+  wait_for_log 'Night Haul: radio playing'
+  adb shell input tap "$((physical_width - 48))" 181
+  wait_for_log 'Night Haul: radio tuned'
+  adb exec-out screencap -p > "$out/radio-$name.png"
+  adb shell input tap "$((physical_width - 48))" 48
+  wait_for_log 'Night Haul: VHS STRONG'
+  adb shell input tap "$((physical_width - 48))" 48
+  wait_for_log 'Night Haul: VHS OFF'
+  adb shell input tap "$((physical_width - 48))" 48
+  wait_for_log 'Night Haul: VHS SUBTLE'
   adb logcat -d -v threadtime > "$out/logcat-$name.txt"
   if grep -E 'SCRIPT ERROR|FATAL EXCEPTION|Failed to load script|Preload file .* does not exist|[[:alnum:]_]*ShaderGLES3: Program linking failed|Shader compilation failed' "$out/logcat-$name.txt"; then
     return 1

@@ -21,19 +21,39 @@ func run() -> void:
 	if not await check_road(game.route):
 		return
 	game.route.stream_at(0.0)
-	tap(0, game.hud.origin() + Vector2(480, 382))
+	tap(0, game.hud.free_drive_rect().get_center())
 	var origin: Vector3 = game.truck.position
 	for frame in range(15):
 		await physics_frame
 	if game.truck.position.distance_to(origin) > 0.01:
 		fail("An unstarted truck moved")
 		return
-	tap(0, game.project_control("ignition"))
+	tap(0, game.hud.control_rect("ignition").get_center())
 	tap(0, game.project_control("lights"))
 	tap(0, game.project_control("radio"))
 	tap(0, game.project_control("wipe"))
-	if not game.ignition or game.lamps or game.radio != 1 or game.wiper <= 0:
+	if not game.ignition or game.lamps or not game.radio.powered or game.wiper <= 0:
 		fail("Physical cab controls did not take effect")
+		return
+	var original_station: String = game.radio.frequency_text
+	game.toggle_cab("radio_tune_next")
+	if game.radio.frequency_text == original_station:
+		fail("The radio control did not tune a different station")
+		return
+	var original_volume: float = game.radio.volume
+	game.toggle_cab("radio_volume_down")
+	if game.radio.volume >= original_volume:
+		fail("The volume control did not attenuate playback")
+		return
+	game.vhs_mode = 0
+	game.update_vhs()
+	if game.film.visible:
+		fail("VHS OFF must skip the full screen pass")
+		return
+	game.vhs_mode = 2
+	game.update_vhs()
+	if not game.film.visible or game.film_material.get_shader_parameter("strength") < 0.7:
+		fail("VHS STRONG did not update the shader")
 		return
 	game.drag_look(Vector2(130, -30))
 	var angle: Vector2 = game.look_target
@@ -81,6 +101,34 @@ func run() -> void:
 	game.update_time_of_day(0.0)
 	if not is_equal_approx(game.world_lighting.ambient_light_energy, day_energy):
 		fail("A new run should reset the lighting to dusk")
+		return
+	game.set_suspended(false)
+	game.set_physics_process(false)
+	game.start_run()
+	game.toggle_cab("ignition")
+	game.update_chapter(78.0)
+	game.update_chapter(34.0)
+	if not game.broadcast.contains("NH-19") or not game.chapter_voice.playing:
+		fail("The missing truck transmission did not play")
+		return
+	game.toggle_cab("radio_tune_next")
+	game.toggle_cab("radio")
+	game.update_chapter(40.0)
+	if not game.roadside.visible or not is_zero_approx(game.drive.distance):
+		fail("The stationary player must still see the roadside figure")
+		return
+	game.update_chapter(53.0)
+	game.update_chapter(28.0)
+	if game.roadside.visible or not game.broadcast.contains("зеркало") or not game.chapter_voice.playing:
+		fail("The warning must play after the figure vanishes even with the radio off")
+		return
+	game.update_chapter(7.5)
+	if not game.reflection.visible or game.vhs_tracking <= 0.0:
+		fail("The reflection and tracking loss must start together")
+		return
+	game.update_chapter(1.25)
+	if game.reflection.visible:
+		fail("The mirror figure must disappear after the brief reflection")
 		return
 	game.shutdown_audio()
 	await create_timer(0.15).timeout

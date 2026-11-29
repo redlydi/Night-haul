@@ -1,5 +1,5 @@
 extends SceneTree
-## Render both lighting states and inspect the upgraded route from the production cab.
+## Render the production interior, radio tray, mirrors and VHS modes.
 
 const OUTPUT := "res://build/visual-preview"
 
@@ -9,7 +9,7 @@ func _initialize() -> void:
 func capture() -> void:
 	var game = load("res://game/night.tscn").instantiate()
 	root.add_child(game)
-	game.start_run()
+	game.start_run(false)
 	game.toggle_cab("ignition")
 	game.set_physics_process(false)
 	game.controls_hint = 0.0
@@ -23,20 +23,28 @@ func capture() -> void:
 		ignore.close()
 	var night_distance: float = game.drive.CHECKPOINT_METRES
 	var shots := [
-		["dusk", 4.0, 0.0, Vector2.ZERO],
-		["oak-and-ditch", 119.0, 0.0, Vector2(-0.12, 0.02)],
-		["four-hundred-metres", 392.0, 0.0, Vector2.ZERO],
-		["night", 4.0, night_distance, Vector2.ZERO],
-		["late-route", 3530.0, night_distance, Vector2.ZERO],
+		["cab-dusk", 4.0, 0.0, Vector2.ZERO, 1],
+		["driver-mirror", 74.0, 0.0, Vector2(0.34, -0.03), 1],
+		["passenger-side", 120.0, 0.0, Vector2(-0.82, -0.15), 1],
+		["radio", 154.0, 0.0, Vector2.ZERO, 1],
+		["vhs-off", 3500.0, night_distance, Vector2.ZERO, 0],
+		["vhs-subtle", 3500.0, night_distance, Vector2.ZERO, 1],
+		["vhs-strong", 3500.0, night_distance, Vector2.ZERO, 2],
 	]
 	for shot in shots:
 		var label: String = shot[0]
 		game.drive.distance = shot[1]
 		game.look_target = shot[3]
 		game.look_live = shot[3]
+		game.vhs_mode = shot[4]
+		game.update_vhs()
 		game.update_pose()
 		game.update_time_of_day(shot[2])
-		await process_frame
+		game.hud.radio_open = label == "radio"
+		if game.radio.powered != game.hud.radio_open:
+			game.radio.toggle_power()
+		game.update_cab()
+		await create_timer(0.13).timeout
 		await RenderingServer.frame_post_draw
 		var calls := root.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
 		var primitives := root.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)
@@ -46,7 +54,39 @@ func capture() -> void:
 			push_error("Could not save the " + label + " preview")
 			quit(1)
 			return
+	game.start_run()
+	game.controls_hint = 0.0
+	game.toggle_cab("ignition")
+	game.vhs_mode = 1
+	game.update_vhs()
+	game.drive.distance = 1900.0
+	game.update_pose()
+	game.update_chapter(78.0)
+	game.update_chapter(34.0)
+	if not await capture_story_frame("chapter-dispatch"):
+		return
+	game.update_chapter(40.0)
+	if not await capture_story_frame("chapter-roadside"):
+		return
+	game.update_chapter(53.0)
+	game.update_chapter(28.0)
+	game.look_target = Vector2(0.47, 0.0)
+	game.look_live = game.look_target
+	game.update_chapter(7.5)
+	if not await capture_story_frame("chapter-reflection"):
+		return
 	game.shutdown_audio()
+	game.mirrors.release_views()
 	await create_timer(0.15).timeout
 	game.free()
 	quit()
+
+func capture_story_frame(label: String) -> bool:
+	await create_timer(0.18).timeout
+	await RenderingServer.frame_post_draw
+	var frame := root.get_texture().get_image()
+	if frame.save_png(OUTPUT.path_join(label + ".png")) == OK:
+		return true
+	push_error("Could not save " + label)
+	quit(1)
+	return false

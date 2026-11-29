@@ -45,6 +45,8 @@ run_godot() {
 run_godot --editor --import --quit
 run_godot --script tests/drive_test.gd
 run_godot --script tests/spatial_test.gd
+run_godot --script tests/radio_test.gd
+run_godot --script tests/last_transmission_test.gd
 run_godot --export-debug Android build/android/Night-Haul.apk
 test -s build/android/Night-Haul.apk
 tools/check-apk-boot.sh build/android/Night-Haul.apk

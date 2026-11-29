@@ -54,7 +54,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: Night-Haul-Android
-          run-id: 46172173544
+          run-id: 46237869209
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/previous-apk
       - name: Run checks and build signed APK
@@ -72,13 +72,17 @@ jobs:
             test "$(cert "$previous")" = "$new"
           fi
           echo "Verified matching APK certificate SHA-256: $new"
+      - name: Include the radio attribution with the APK
+        run: cp assets/3d/radio/CREDITS.md build/android/Radio-Credits.md
       - uses: actions/upload-artifact@v4
         with:
           name: Night-Haul-Android
-          path: build/android/Night-Haul.apk
+          path: |
+            build/android/Night-Haul.apk
+            build/android/Radio-Credits.md
           if-no-files-found: error
 
-      - name: Capture the opening forest and the later route
+      - name: Capture the cab, radio and story
         run: |
           timeout 100 xvfb-run -a godot --resolution 960x540 --audio-driver Dummy --script tests/visual_capture.gd > build/visual-preview.log 2>&1 || { cat build/visual-preview.log; exit 1; }
           cat build/visual-preview.log
@@ -87,7 +91,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: Night-Haul-road-and-forest
+          name: Night-Haul-last-transmission
           path: build/visual-preview/
           if-no-files-found: error
 
